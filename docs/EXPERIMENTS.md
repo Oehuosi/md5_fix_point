@@ -37,7 +37,7 @@ git 提交、参数、时间），这是"可复现"的物证。
 | [E-0004](../experiments/E-0004-grover-not-practical/README.md) | Grover 理论平方根、实践不可行 | 理论 | 已完成 |
 | [E-0005](../experiments/E-0005-record-growth-x16/README.md) | 公开纪录推进符合 ×16 模型 | 文献 + 复核 | 已完成 |
 | [P-0001](../experiments/P-0001-truncated-map/README.md) | 截断映射全图统计 | 实验 | d=5/6 完成，d=7 待运行 |
-| [P-0002](../experiments/P-0002-real-orbit-sampling/README.md) | 真实轨道抽样观测 | 实验 | 计划中 |
+| [P-0002](../experiments/P-0002-real-orbit-sampling/README.md) | 真实轨道抽样观测 | 实验 | 已完成 |
 | [P-0003](../experiments/P-0003-prefix-score-distribution/README.md) | 前缀分数分布检验 | 实验 | 已完成（k≤5） |
 | [P-0004](../experiments/P-0004-reproduce-k10-k11/README.md) | 复现 k=10/k=11 + 吞吐标定 | 实验 | 标定完成，搜索待部署机 |
 | [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | 计划中（依赖 Phase 2+） |
@@ -94,9 +94,20 @@ git 提交、参数、时间），这是"可复现"的物证。
 是待跟进的弱信号。$d=7$ 因随机对照成本过高暂未运行。
 精简结果：[artifacts/stats-P-0001.json](../artifacts/stats-P-0001.json)。
 
-### P-0002 真实轨道抽样观测
+### P-0002 真实轨道抽样观测（已完成）
 
-100 个种子 × $10^6$ 步，记录最大前缀分数随步数的增长，与 $\log_{16}t$ 模型比较。
+100 个种子 × $10^6$ 步，记录最大前缀分数随步数的增长：
+
+| 窗口 | 平均最大分数 | $\log_{16}t$ |
+|---:|---:|---:|
+| $10^3$ | 2.28 | 2.49 |
+| $10^4$ | 3.10 | 3.32 |
+| $10^5$ | 3.86 | 4.15 |
+| $10^6$ | 4.71 | 4.98 |
+
+每个数量级增加约 $0.83=\log_{16}10$，整体比 $\log_{16}t$ 低约 0.25 的常数偏移；
+与随机函数模型一致。沿一条轨道走 $t$ 步只相当于随机抽样 $t$ 次，再次印证 E-0001。
+精简结果：[artifacts/stats-P-0002.json](../artifacts/stats-P-0002.json)。
 
 ### P-0003 前缀分数分布检验（已完成）
 
