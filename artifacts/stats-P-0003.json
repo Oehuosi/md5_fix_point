@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "experiment": "P-0003",
+  "generated_at": "2026-12-11",
+  "hardware": "AMD Ryzen 7 7840H, 8 physical cores / 16 threads, 60 GiB",
+  "method": "measure.py，对 N=1e8 个均匀候选统计公共前缀长度分布",
+  "conclusion": "k=1..4 的前缀与后缀命中率均与 16^-k 一致（|z|<=0.81，p>0.4），k=5 期望样本约 95（低功效）但观测一致；未发现方向性偏差。成本模型 E[T_k]=16^k 得到实验支持。",
+  "results": [
+    {
+      "variant": "prefix",
+      "n": 100000000,
+      "mode": "counter",
+      "trials_per_second": 1759083.4,
+      "tests": [
+        {
+          "k": 1,
+          "observed": 6248696,
+          "expected": 6250000.0,
+          "observed_rate": 0.06248696,
+          "expected_rate": 0.0625,
+          "z": -0.539,
+          "p_two_sided": 0.5900896201439861,
+          "low_power": false
+        },
+        {
+          "k": 2,
+          "observed": 390363,
+          "expected": 390625.0,
+          "observed_rate": 0.00390363,
+          "expected_rate": 0.00390625,
+          "z": -0.42,
+          "p_two_sided": 0.6744699983935498,
+          "low_power": false
+        },
+        {
+          "k": 3,
+          "observed": 24310,
+          "expected": 24414.062,
+          "observed_rate": 0.0002431,
+          "expected_rate": 0.000244140625,
+          "z": -0.666,
+          "p_two_sided": 0.5053591277163395,
+          "low_power": false
+        },
+        {
+          "k": 4,
+          "observed": 1541,
+          "expected": 1525.879,
+          "observed_rate": 1.541e-05,
+          "expected_rate": 1.52587890625e-05,
+          "z": 0.387,
+          "p_two_sided": 0.6986799912666869,
+          "low_power": false
+        },
+        {
+          "k": 5,
+          "observed": 101,
+          "expected": 95.367,
+          "observed_rate": 1.01e-06,
+          "expected_rate": 9.5367431640625e-07,
+          "z": 0.577,
+          "p_two_sided": 0.5640912741059562,
+          "low_power": true
+        },
+        {
+          "k": 6,
+          "observed": 3,
+          "expected": 5.96,
+          "observed_rate": 3e-08,
+          "expected_rate": 5.960464477539063e-08,
+          "z": -1.213,
+          "p_two_sided": 0.2252803843746295,
+          "low_power": true
+        }
+      ]
+    },
+    {
+      "variant": "suffix",
+      "n": 100000000,
+      "mode": "counter",
+      "trials_per_second": 1432701.1,
+      "tests": [
+        {
+          "k": 1,
+          "observed": 6251959,
+          "expected": 6250000.0,
+          "observed_rate": 0.06251959,
+          "expected_rate": 0.0625,
+          "z": 0.809,
+          "p_two_sided": 0.41834341132041164,
+          "low_power": false
+        },
+        {
+          "k": 2,
+          "observed": 391089,
+          "expected": 390625.0,
+          "observed_rate": 0.00391089,
+          "expected_rate": 0.00390625,
+          "z": 0.744,
+          "p_two_sided": 0.45696464855337593,
+          "low_power": false
+        },
+        {
+          "k": 3,
+          "observed": 24412,
+          "expected": 24414.062,
+          "observed_rate": 0.00024412,
+          "expected_rate": 0.000244140625,
+          "z": -0.013,
+          "p_two_sided": 0.9894669438636455,
+          "low_power": false
+        },
+        {
+          "k": 4,
+          "observed": 1521,
+          "expected": 1525.879,
+          "observed_rate": 1.521e-05,
+          "expected_rate": 1.52587890625e-05,
+          "z": -0.125,
+          "p_two_sided": 0.9006019639573448,
+          "low_power": false
+        },
+        {
+          "k": 5,
+          "observed": 103,
+          "expected": 95.367,
+          "observed_rate": 1.03e-06,
+          "expected_rate": 9.5367431640625e-07,
+          "z": 0.782,
+          "p_two_sided": 0.4344641648284875,
+          "low_power": true
+        },
+        {
+          "k": 6,
+          "observed": 3,
+          "expected": 5.96,
+          "observed_rate": 3e-08,
+          "expected_rate": 5.960464477539063e-08,
+          "z": -1.213,
+          "p_two_sided": 0.2252803843746295,
+          "low_power": true
+        }
+      ]
+    }
+  ]
+}
