@@ -76,6 +76,7 @@ md5fp enumerate --k 10 --run-dir runs/E-0006-<时间戳>   # 推荐：自动写 
 md5fp enumerate --k 10 --out runs/r.jsonl --checkpoint runs/cp.json
 md5fp enumerate --k 10 --resume --run-dir runs/E-0006-<时间戳>
 md5fp orbit --seed <32位hex> --max-steps 100000 --prefix-steps 100000
+md5fp walk --start 0 --end 100000000 --target-k 8 --status status.json --results results.jsonl
 md5fp backends
 ```
 
@@ -86,6 +87,10 @@ md5fp backends
   `run_trials` 是本次新增。
 - 候选序列由 `(index, mode, seed)` 唯一确定（`splitmix` 模式是 128 位双射，
   `counter` 模式就是索引本身），**不要**改成依赖随机状态的实现，否则破坏可复现性。
+- `walk` 是面向边缘设备的单核有序遍历：counter 模式、`--end` 左闭右开、
+  结果文件只记录 `score >= target_k` 的命中；`--resume` 从状态文件的
+  `next_index` 继续，`trials/hits` 跨续跑累加。`walk.py` **必须保持单文件、
+  仅标准库**，不得引入包内相对导入，否则无法独立部署。
 
 ## 代码结构
 
@@ -102,6 +107,7 @@ src/md5fp/
 ├── checkpoint.py      # 原子写 JSON 检查点
 ├── results.py         # JSONL 追加写入
 ├── manifest.py        # 运行清单：版本/平台/git/参数，原子写入
+├── walk.py            # 单核有序遍历（单文件、仅标准库，可独立部署）
 └── cli.py             # argparse 入口
 ```
 
