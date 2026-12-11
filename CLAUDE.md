@@ -31,6 +31,7 @@ f(x) = hexdigest(MD5(x.encode("ascii")))      # x 是 32 字节 ASCII 文本，�
 - 当前公开纪录：13 位（`4b43057c630442cee0f28d8cb828f2ac`），出处见 `docs/PRIOR_ART.md`。
 
 完整的严格推导、勘误与可观测性讨论都在 `docs/THEORY.md`；改动涉及理论时先读它。
+MD5 本身（定义、历史、算法、安全现状、常见误区）见 `docs/MD5.md`。
 
 ## 开发环境（必须用虚拟环境）
 
