@@ -119,14 +119,25 @@ md5fp enumerate --k 10 --run-dir runs/E-0006-$(date -u +%Y%m%dT%H%M%SZ)
 
 详见 [experiments/README.md](experiments/README.md)。
 
+## 边缘设备遍历
+
+`md5fp walk` 提供单核、有序、可断点续跑的遍历接口：状态与结果分别写入
+`status.json` 与 `results.jsonl`，可用 `--start/--end` 把空间切分给多台设备。
+实现是**单文件、仅标准库**，可直接拷到设备上运行。详见 **[docs/WALK.md](docs/WALK.md)**。
+
+```bash
+md5fp walk --start 0 --end 100000000 --target-k 8 \
+           --status status.json --results results.jsonl
+```
+
 ## 目录
 
 ```
-docs/            理论、既有工作、实验日志、路线图
+docs/            理论、既有工作、实验日志、路线图、MD5 介绍、遍历接口
 experiments/     可复现实验的定义
 artifacts/       小型关键产物（进版本库）
 runs/            原始运行产物（不进版本库）
-src/md5fp/       核心库（core / backends / search / checkpoint / results / manifest / cli）
+src/md5fp/       核心库（core / backends / search / checkpoint / results / manifest / walk / cli）
 tests/           单元测试（零依赖，unittest 即可运行）
 ```
 
