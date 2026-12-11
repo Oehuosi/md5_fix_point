@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "description": "MD5 自匹配公开纪录与本地复核结果。字符串均由 md5fp score 复算。",
+  "records": [
+    {
+      "kind": "self_match_prefix",
+      "score": 12,
+      "bits": 48,
+      "input": "54db1011d76dc70a0a9df3ff3e0b390f",
+      "digest": "54db1011d76d137956603122ad86d762",
+      "source": "Thomas Egense, Stack Overflow 235785, 2015",
+      "locally_verified": true
+    },
+    {
+      "kind": "self_match_prefix",
+      "score": 13,
+      "bits": 52,
+      "input": "4b43057c630442cee0f28d8cb828f2ac",
+      "digest": "4b43057c630443e287ab2bbb72af534a",
+      "source": "solveathome.org MD5 Research Challenge, self-match #8329",
+      "locally_verified": true
+    }
+  ]
+}

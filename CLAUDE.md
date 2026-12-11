@@ -1,0 +1,138 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目性质
+
+一个关于 **MD5 不动点 / 自引用结构**的研究型仓库。它不是"要找到不动点"的承诺，
+而是一套**可复现、可断点续跑、面向多硬件后端**的研究基础设施。
+
+- 运行时**零第三方依赖**，仅用标准库；Python **3.10+**。
+- 包名 `md5fp`，仓库名 `md5_fix_point` 保持不变。
+- 文档与注释用中文，标识符用英文。
+- 许可证 Apache-2.0。
+
+## 理论背景（务必先理解，否则会写出方向错误的代码）
+
+研究对象是 32 位小写十六进制串集合 $H=\{0\text{–}9,a\text{–}f\}^{32}$（$|H|=2^{128}$）上的映射
+
+```
+f(x) = hexdigest(MD5(x.encode("ascii")))      # x 是 32 字节 ASCII 文本，不是解码后的 16 字节
+```
+
+- **不动点**：`f(x) == x`。
+- **k 位自匹配**：`x` 与 `f(x)` 的公共前缀长度 `score(x) >= k`。`score == 32` 即不动点。
+- 随机函数模型下：不动点个数 ~ Poisson(1)，存在概率 `1 - 1/e ≈ 63.2%`；但找到它需要
+  `Θ(2^128)` 次计算。**"存在"不等于"能在现实算力下找到"**——这是本项目最核心的区分。
+- 找到 k 位自匹配的期望次数是 `16^k = 2^(4k)`。每多一位，成本 ×16。
+- **周期轨搜索（反复迭代 f 直到成环）不加速找不动点**，代价同为 `2^128` 量级。它的
+  正当用途是 O(1) 内存地观测环长/尾长，不是"更快的搜索"。详见 `docs/THEORY.md §6`。
+- 生日攻击、中间相遇均不适用；Grover 理论上给平方根加速但工程上不可行。
+- 当前公开纪录：13 位（`4b43057c630442cee0f28d8cb828f2ac`），出处见 `docs/PRIOR_ART.md`。
+
+完整的严格推导、勘误与可观测性讨论都在 `docs/THEORY.md`；改动涉及理论时先读它。
+
+## 开发环境（必须用虚拟环境）
+
+**不要用系统 Python 直接装包。** 本机（Ubuntu 24.04）默认缺 `ensurepip`，
+需先安装 `python3-venv` 与 `python3-pip`，否则 `python3 -m venv .venv`
+建出来的环境没有 pip。
+
+```bash
+# 一次性：补齐 pip 与 venv（需要 sudo）
+sudo apt install -y python3-pip python3.12-venv
+
+# 每个仓库一次：创建虚拟环境（在仓库根目录）
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+
+# 安装（可编辑模式 + 测试依赖）
+python -m pip install -U pip
+pip install -e ".[dev]"
+```
+
+`.venv/` 已在 `.gitignore` 中。每次开始工作先 `source .venv/bin/activate`。
+
+## 常用命令
+
+```bash
+# 用公开纪录自检链路
+md5fp self-check
+
+# 运行全部测试（激活虚拟环境后）
+python -m unittest discover -s tests -t .
+
+# 未安装时也可直接跑
+PYTHONPATH=src python3 -m md5fp self-check
+```
+
+CLI 子命令：
+
+```bash
+md5fp digest "hello"                                  # 任意字符串的 MD5
+md5fp score <32位hex>                                 # 与自身 MD5 的公共前缀长度
+md5fp enumerate --k 10 --run-dir runs/E-0006-<时间戳>   # 推荐：自动写 manifest
+md5fp enumerate --k 10 --out runs/r.jsonl --checkpoint runs/cp.json
+md5fp enumerate --k 10 --resume --run-dir runs/E-0006-<时间戳>
+md5fp orbit --seed <32位hex> --max-steps 100000 --prefix-steps 100000
+md5fp backends
+```
+
+关键语义：
+
+- `enumerate --max-trials N` 中的 N 是**本次调用**的尝试上限；`--resume` 从检查点的
+  `next_index` 继续，结果与一次性跑完完全一致。摘要里 `trials` 是跨续跑累计，
+  `run_trials` 是本次新增。
+- 候选序列由 `(index, mode, seed)` 唯一确定（`splitmix` 模式是 128 位双射，
+  `counter` 模式就是索引本身），**不要**改成依赖随机状态的实现，否则破坏可复现性。
+
+## 代码结构
+
+```
+src/md5fp/
+├── core.py            # 定义域、f(x)、common_prefix、prefix_score、is_fixed_point
+├── backends/
+│   ├── base.py        # Backend ABC：只需实现 digest_hex(data: bytes) -> str
+│   ├── python.py      # hashlib 实现，所有其他后端的 golden reference
+│   └── __init__.py    # 注册表 + get_backend("auto"|名称)
+├── search/
+│   ├── enumerate.py   # 前缀枚举：候选生成、命中判定、检查点/结果写入
+│   └── orbit.py       # Brent 循环检测、轨道观测（find_cycle 接受任意 step 可调用对象）
+├── checkpoint.py      # 原子写 JSON 检查点
+├── results.py         # JSONL 追加写入
+├── manifest.py        # 运行清单：版本/平台/git/参数，原子写入
+└── cli.py             # argparse 入口
+```
+
+设计约束（改动时不要破坏）：
+
+1. **参数化**：规模、种子、k 全部来自命令行，禁止硬编码。
+2. **可断点续跑**：`checkpoint.py` 用临时文件 + `os.replace` 原子替换。
+3. **可复现**：候选序列必须只由 `(index, mode, seed)` 决定。
+4. **算力无关**：搜索逻辑只依赖 `Backend` 接口；新后端实现 `digest_hex` 即可。
+5. **结构化落盘**：结果一律 JSONL，含 `schema`、`timestamp`、`kind`。
+6. **负面结果进文档**：不写进 `docs/EXPERIMENTS.md` 的结论等于没做。
+
+`core.f()` 默认使用 `get_backend()`；测试与高吞吐路径可显式传入 backend。
+
+## 实验产物管理（三级模型）
+
+| 位置 | 内容 | 进版本库 |
+|---|---|---|
+| `experiments/<编号>/` | 实验定义：目的、假设、完整命令 | 是 |
+| `runs/<run-id>/` | 原始产物：`manifest.json`、`results.jsonl`、`checkpoint.json` | 否 |
+| `artifacts/` | 小型精选产物（<1MB）：纪录、汇总统计 | 是 |
+| `docs/EXPERIMENTS.md` | 人类可读结论（含负面结果） | 是 |
+
+- `md5fp enumerate|orbit --run-dir <目录>` 会自动创建目录、写 `manifest.json`，
+  并把 out/checkpoint 默认放到该目录。新实验请优先用 `--run-dir`。
+- `manifest.json` 只在不存在时写入，记录实验**初次定义**；续跑游标在 `checkpoint.json`。
+- `runs/` 可随时删除；结论必须先进 `docs/EXPERIMENTS.md`。
+- 新增实验：`cp -r experiments/TEMPLATE experiments/P-XXXX-短名`。
+
+## 约定
+
+- 提交信息：`[feat](scope): 描述`，例如 `[feat](search): add orbit observation`。
+- 新后端必须与 `PythonBackend` 逐字节一致，并在 `tests/test_backends.py` 中加一致性用例。
+- 修改 `THEORY.md` 中的数值结论时，同步更新 `README.md` 的结论表与 `EXPERIMENTS.md`。
+- 不要提交 `runs/`、`*.checkpoint.json`、`results.jsonl`（已在 `.gitignore`）。

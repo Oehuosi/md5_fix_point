@@ -1,0 +1,220 @@
+"""前缀枚举搜索。
+
+目标：寻找 ``x ∈ H``，使 ``prefix_score(x) >= k``，即 ``x`` 与其 MD5
+输出至少有 ``k`` 个十六进制字符相同。在随机函数模型下，每个随机候选
+命中的概率为 ``16^-k = 2^(-4k)``，因此期望需要 ``16^k = 2^(4k)`` 次计算。
+
+枚举流按索引确定性生成：第 ``i`` 个候选只由 ``(i, mode, seed)`` 决定，
+与运行过程无关。这样断点续跑只需保存 ``next_index``，任何人用同样的
+参数重跑都能复现同一条候选序列。
+
+两种模式：
+
+- ``counter``：第 i 个候选就是 ``i`` 的 32 位零填充十六进制表示，
+  覆盖整个 H，且完全没有重复。
+- ``splitmix``：用 splitmix64 对 ``i`` 做双射混淆，得到"看起来随机"
+  但依然无重复、可按下标直接复现的序列。默认使用这一种。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass
+from typing import Callable, Optional
+
+from ..backends import get_backend
+from ..core import DOMAIN_SIZE, common_prefix, require_hex32
+
+__all__ = ["EnumerateConfig", "candidate", "run_enumerate"]
+
+_MASK64 = (1 << 64) - 1
+
+
+def _splitmix64(x: int) -> int:
+    """splitmix64 混淆函数（在 64 位上可逆）。"""
+    x = (x + 0x9E3779B97F4A7C15) & _MASK64
+    z = x
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK64
+    return (z ^ (z >> 31)) & _MASK64
+
+
+def candidate(index: int, mode: str = "splitmix", seed: int = 0) -> str:
+    """返回第 ``index`` 个候选串。
+
+    ``splitmix`` 模式下这是一个双射，因此 ``index ∈ [0, 2^128)`` 恰好
+    覆盖 H 且不会重复。
+    """
+    if not 0 <= index < DOMAIN_SIZE:
+        raise IndexError(f"index 超出定义域：[0, 2^128)，收到 {index}")
+    if mode == "counter":
+        return f"{index:032x}"
+    if mode == "splitmix":
+        hi = ((index >> 64) ^ (seed & _MASK64)) & _MASK64
+        lo = index & _MASK64
+        value = (_splitmix64(hi) << 64) | _splitmix64(lo)
+        return f"{value:032x}"
+    raise ValueError(f"未知枚举模式 {mode!r}（可选：counter、splitmix）")
+
+
+@dataclass
+class EnumerateConfig:
+    """一次枚举搜索的完整参数；可安全序列化进检查点。"""
+
+    target_k: int
+    start_index: int = 0
+    max_trials: Optional[int] = None
+    mode: str = "splitmix"
+    seed: int = 0
+    checkpoint_every: int = 100_000
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.target_k <= 32:
+            raise ValueError("target_k 必须在 1..32 之间")
+        if self.start_index < 0:
+            raise ValueError("start_index 不能为负")
+        if self.max_trials is not None and self.max_trials < 0:
+            raise ValueError("max_trials 不能为负")
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "EnumerateConfig":
+        allowed = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in data.items() if k in allowed})
+
+
+def run_enumerate(
+    config: EnumerateConfig,
+    *,
+    backend=None,
+    checkpoint=None,
+    result_writer=None,
+    progress: Optional[Callable[[dict], None]] = None,
+    resume_state: Optional[dict] = None,
+) -> dict:
+    """执行一次前缀枚举，返回结果摘要（同时也是一条可落盘记录）。
+
+    参数
+    ----
+    backend
+        计算后端；``None`` 表示默认后端。
+    checkpoint
+        :class:`md5fp.checkpoint.Checkpoint` 实例；每隔
+        ``config.checkpoint_every`` 次尝试保存一次进度。
+    result_writer
+        :class:`md5fp.results.ResultWriter` 实例；命中目标时写一条
+        ``prefix_hit`` 记录，结束时写一条 ``enumerate_summary``。
+    progress
+        进度回调，接收当前状态字典；只在保存检查点时调用。
+    """
+    backend = backend or get_backend()
+    resume_state = resume_state or {}
+    index = config.start_index
+    trials = int(resume_state.get("trials", 0))  # 跨续跑累计
+    run_trials = 0  # 本次调用内新增
+    best_score = int(resume_state.get("best_score", -1))
+    best_input: Optional[str] = resume_state.get("best_input")
+    best_digest: Optional[str] = resume_state.get("best_digest")
+    started = time.perf_counter()
+
+    def snapshot(*, hit: bool) -> dict:
+        return {
+            "kind": "enumerate_summary",
+            "search": "enumerate",
+            "config": config.to_dict(),
+            "start_index": config.start_index,
+            "next_index": index,
+            "trials": trials,
+            "run_trials": run_trials,
+            "hit": hit,
+            "best_score": best_score,
+            "best_input": best_input,
+            "best_digest": best_digest,
+            "elapsed_seconds": round(time.perf_counter() - started, 6),
+        }
+
+    hit = False
+    while True:
+        if config.max_trials is not None and run_trials >= config.max_trials:
+            break
+        if index >= DOMAIN_SIZE:
+            break
+
+        text = candidate(index, config.mode, config.seed)
+        digest = backend.digest_hex(text.encode("ascii"))
+        score = common_prefix(text, digest)
+
+        if score > best_score:
+            best_score, best_input, best_digest = score, text, digest
+
+        target_reached = score >= config.target_k
+        trials += 1
+        run_trials += 1
+
+        if target_reached:
+            hit = True
+            if result_writer is not None:
+                result_writer.write(
+                    {
+                        "kind": "prefix_hit",
+                        "target_k": config.target_k,
+                        "score": score,
+                        "input": text,
+                        "digest": digest,
+                        "index": index,
+                        "mode": config.mode,
+                        "seed": config.seed,
+                    }
+                )
+            index += 1
+            break
+
+        index += 1
+
+        if (
+            checkpoint is not None
+            and config.checkpoint_every
+            and run_trials % config.checkpoint_every == 0
+        ):
+            state = {
+                "kind": "enumerate",
+                "config": config.to_dict(),
+                "next_index": index,
+                "trials": trials,
+                "run_trials": run_trials,
+                "best_score": best_score,
+                "best_input": best_input,
+                "best_digest": best_digest,
+            }
+            checkpoint.save(state)
+            if progress is not None:
+                progress(state)
+
+    summary = snapshot(hit=hit)
+    if checkpoint is not None:
+        checkpoint.save(
+            {
+                "kind": "enumerate",
+                "config": config.to_dict(),
+                "next_index": index,
+                "trials": trials,
+                "run_trials": run_trials,
+                "best_score": best_score,
+                "best_input": best_input,
+                "best_digest": best_digest,
+                "finished": True,
+            }
+        )
+    if result_writer is not None:
+        result_writer.write(summary)
+    return summary
+
+
+def verify_candidate(text: str) -> int:  # pragma: no cover - 便捷函数
+    """校验单个候选并返回其分数（用于手工核对结果）。"""
+    require_hex32(text)
+    from ..core import f
+
+    return common_prefix(text, f(text))

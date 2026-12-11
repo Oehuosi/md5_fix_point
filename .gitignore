@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# 项目运行产物
+# runs/ 存放原始实验数据，不进版本库；只保留目录占位文件。
+# 需要长期保留的小型产物放 artifacts/，结论整理进 docs/EXPERIMENTS.md。
+runs/*
+!runs/.gitkeep
+*.checkpoint.json
+results.jsonl
+.venv/
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
