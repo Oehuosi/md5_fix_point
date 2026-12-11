@@ -1,7 +1,7 @@
 # P-0003 前缀分数分布检验
 
-- **类型**：实验（计划中）
-- **状态**：计划中，尚未运行
+- **类型**：实验（已完成）
+- **状态**：已完成（$k=1..5$，前缀与后缀）
 - **对应日志**：`docs/EXPERIMENTS.md` P-0003
 
 ## 目的
@@ -62,7 +62,31 @@ $P(s\ge k)=16^{-k}$，且不同 $k$ 的命中事件相互嵌套。
 
 ```bash
 RUN=runs/P-0003-$(date -u +%Y%m%dT%H%M%SZ)
-for k in 1 2 3 4 5; do
-  md5fp enumerate --k "$k" --max-trials 10000000 --mode counter --run-dir "$RUN"
-done
+python experiments/P-0003-prefix-score-distribution/measure.py \
+       --n 100000000 --variant prefix --k-max 6 --mode counter --run-dir "$RUN"
+python experiments/P-0003-prefix-score-distribution/measure.py \
+       --n 100000000 --variant suffix --k-max 6 --mode counter --run-dir "$RUN"
 ```
+
+## 结果（2026-12-11）
+
+$N=10^8$，`counter` 模式，单核。前缀与后缀各跑一遍。
+
+| $k$ | 期望率 $16^{-k}$ | 前缀观测数 | 前缀 $z$ | 后缀观测数 | 后缀 $z$ |
+|---:|---:|---:|---:|---:|---:|
+| 1 | $6.25\times10^{-2}$ | 6,248,696 | −0.54 | 6,251,959 | 0.81 |
+| 2 | $3.906\times10^{-3}$ | 390,363 | −0.42 | 391,089 | 0.74 |
+| 3 | $2.441\times10^{-4}$ | 24,310 | −0.67 | 24,412 | −0.01 |
+| 4 | $1.526\times10^{-5}$ | 1,541 | 0.39 | 1,521 | −0.12 |
+| 5 | $9.537\times10^{-7}$ | 101 | 0.58 | 103 | 0.78 |
+| 6 | $5.961\times10^{-8}$ | 3 | −1.21 | 3 | −1.21 |
+
+（$k=5$ 期望样本约 95、$k=6$ 约 6，标记为低功效，只作参考。）
+
+## 结论
+
+- $k=1..4$ 的前缀与后缀命中率都与 $16^{-k}$ 一致（$|z|\le0.81$，$p>0.4$）；
+- 没有发现方向性偏差（前缀与后缀同样吻合）；
+- **成本模型 $E[T_k]=16^k=2^{4k}$ 得到实验支持**。
+
+生成物：[artifacts/stats-P-0003.json](../../artifacts/stats-P-0003.json)。
