@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "experiment": "P-0001",
+  "generated_at": "2026-12-11",
+  "hardware": "AMD Ryzen 7 7840H, 8 physical cores / 16 threads, 60 GiB",
+  "method": "census.py，截断映射全图统计 + 均匀随机映射集合对照",
+  "key_finding": "单个随机映射的循环节点数涨落与均值同阶，必须做集合对照，不能用单次实现对比理论期望。",
+  "results": [
+    {
+      "d": 5,
+      "n": 1048576,
+      "variant": "prefix",
+      "fixed_points": 1,
+      "cycles": 9,
+      "cyclic_nodes": 1407,
+      "mean_rho": 829.0,
+      "mean_tail": 509.6,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 1283.4,
+        "mean_rho": 1283.4
+      },
+      "random_control": {
+        "trials": 100,
+        "cyclic_nodes": {
+          "mean": 1323.96,
+          "sd": 710.247,
+          "min": 84,
+          "max": 3274,
+          "percentile": 56.0
+        },
+        "mean_rho": {
+          "mean": 1263.594,
+          "sd": 361.756,
+          "min": 704.826,
+          "max": 2459.416,
+          "percentile": 7.0
+        }
+      }
+    },
+    {
+      "d": 6,
+      "n": 16777216,
+      "variant": "prefix",
+      "fixed_points": 0,
+      "cycles": 13,
+      "cyclic_nodes": 8158,
+      "mean_rho": 3781.8,
+      "mean_tail": 1581.8,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 5133.6,
+        "mean_rho": 5133.6
+      },
+      "random_control": {
+        "trials": 20,
+        "cyclic_nodes": {
+          "mean": 4363.4,
+          "sd": 1963.744,
+          "min": 1226,
+          "max": 8852,
+          "percentile": 95.0
+        },
+        "mean_rho": {
+          "mean": 5122.024,
+          "sd": 1701.026,
+          "min": 3030.654,
+          "max": 8116.381,
+          "percentile": 30.0
+        }
+      }
+    }
+  ],
+  "conclusion": "d=5 完全落在随机映射分布内（循环节点 56 百分位，轨道长度 7 百分位）；d=6 循环节点处于 95 百分位（约 +1.9σ），提示值得扩大样本，但 n=20 不足以判定偏离。d=7 未运行（随机对照成本过高）。"
+}
