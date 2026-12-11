@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__
+from . import walk as walk_module
 from .backends import available_backends, get_backend
 from .checkpoint import Checkpoint
 from .core import DOMAIN_SIZE, f, is_fixed_point, prefix_score, require_hex32
@@ -108,6 +109,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_orbit.add_argument("--out", type=str, default=None, help="结果 JSONL 路径")
     p_orbit.add_argument("--backend", default="auto")
+
+    p_walk = sub.add_parser("walk", help="单核有序暴力遍历（边缘设备接口）")
+    walk_module.add_arguments(p_walk)
 
     sub.add_parser("backends", help="列出可用计算后端")
     sub.add_parser("self-check", help="用已知公开纪录验证链路")
@@ -293,6 +297,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_enumerate(args, parser)
     if args.command == "orbit":
         return _cmd_orbit(args)
+    if args.command == "walk":
+        return walk_module.run_from_namespace(args)
     if args.command == "backends":
         return _cmd_backends(args)
     if args.command == "self-check":
