@@ -1,20 +1,28 @@
 # experiments/ —— 可复现实验的定义
 
 `docs/EXPERIMENTS.md` 记录**结论**；`experiments/` 记录**如何跑出这些结论**。
-每个实验一个目录，目录名用 `docs/EXPERIMENTS.md` 里的编号：
+每个实验一个目录，目录名用 `docs/EXPERIMENTS.md` 里的编号。
 
 ```
 experiments/
 ├── README.md
-├── TEMPLATE/              # 复制这个目录开始新实验
-│   └── README.md
-└── P-0001-truncated-map/  # 示例：截断映射全图统计
-    └── README.md
+├── TEMPLATE/                          # 复制这个目录开始新实验
+├── E-0001-orbit-no-speedup/           # 已完成：周期轨不加速
+├── E-0002-birthday-not-applicable/    # 已完成：生日攻击不适用
+├── E-0003-no-local-structure/         # 外部实验 + 本地复现待做
+├── E-0004-grover-not-practical/       # 已完成：Grover 不实用
+├── E-0005-record-growth-x16/          # 已完成：纪录推进 ×16
+├── P-0001-truncated-map/              # 计划：截断映射全图统计
+├── P-0002-real-orbit-sampling/        # 计划：真实轨道抽样
+├── P-0003-prefix-score-distribution/  # 计划：前缀分数分布
+├── P-0004-reproduce-k10-k11/          # 标定完成，搜索待部署机
+└── P-0005-backend-throughput/         # 计划：多后端基准
 ```
 
 ## 一个实验目录应包含什么
 
-- `README.md`：目的、假设、完整命令、预期产物、已知结论。
+- `README.md`：类型、状态、目的、假设、方法、参数、控制变量、
+  预期产物、验收标准、风险与依赖、复现命令。
 - 可执行脚本（可选）：`run.sh` 或 `*.py`。若只是一条命令，直接写在 README 里。
 - **不要**在这里放运行产物；产物统一写到 `runs/<run-id>/`。
 
@@ -43,18 +51,18 @@ docs/EXPERIMENTS.md          # 人类可读日志（进版本库）
 
 ```bash
 cp -r experiments/TEMPLATE experiments/P-XXXX-你的实验名
-# 然后编辑 experiments/P-XXXX-你的实验名/README.md
+# 编辑 README.md，并在 docs/EXPERIMENTS.md 的总览表登记
 ```
 
 运行（示例）：
 
 ```bash
-RUN=runs/P-0001-$(date -u +%Y%m%dT%H%M%SZ)
-md5fp enumerate --k 10 --run-dir "$RUN"
+RUN=runs/P-0004-$(date -u +%Y%m%dT%H%M%SZ)
+md5fp enumerate --k 10 --mode counter --run-dir "$RUN"
 ```
 
 完成后：
 
-1. 从 `runs/<run-id>/` 里提炼结论，写进 `docs/EXPERIMENTS.md`；
-2. 如果有值得保留的小产物，整理成精简格式放进 `artifacts/`；
-3. `runs/` 里的原始数据可以随时删除——结论已经落盘。
+1. 把结论写进 `docs/EXPERIMENTS.md`；
+2. 值得保留的小产物整理进 `artifacts/`；
+3. `runs/` 里的原始数据可随时删除——结论已经落盘。
