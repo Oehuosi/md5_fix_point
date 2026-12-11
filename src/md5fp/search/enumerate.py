@@ -36,7 +36,7 @@ def _splitmix64(x: int) -> int:
     z = x
     z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK64
     z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK64
-    return (z ^ (z >> 31)) & _MASK64
+    return z ^ (z >> 31)
 
 
 def candidate(index: int, mode: str = "splitmix", seed: int = 0) -> str:
@@ -47,13 +47,15 @@ def candidate(index: int, mode: str = "splitmix", seed: int = 0) -> str:
     """
     if not 0 <= index < DOMAIN_SIZE:
         raise IndexError(f"index 超出定义域：[0, 2^128)，收到 {index}")
+    # to_bytes(...).hex() 与 f"{value:032x}" 输出完全相同，
+    # 但前者快约 1.8 倍（见 docs/EXPERIMENTS.md 的 P-0004 标定）。
     if mode == "counter":
-        return f"{index:032x}"
+        return index.to_bytes(16, "big").hex()
     if mode == "splitmix":
         hi = ((index >> 64) ^ (seed & _MASK64)) & _MASK64
         lo = index & _MASK64
         value = (_splitmix64(hi) << 64) | _splitmix64(lo)
-        return f"{value:032x}"
+        return value.to_bytes(16, "big").hex()
     raise ValueError(f"未知枚举模式 {mode!r}（可选：counter、splitmix）")
 
 
@@ -119,6 +121,31 @@ def run_enumerate(
     best_digest: Optional[str] = resume_state.get("best_digest")
     started = time.perf_counter()
 
+    # 热循环优化：把属性查找与模式判断提到循环外。
+    digest_hex = backend.digest_hex
+    target_k = config.target_k
+    max_trials = config.max_trials
+    checkpoint_every = config.checkpoint_every
+    seed_mask = config.seed & _MASK64
+
+    if config.mode == "counter":
+
+        def make_text(i: int) -> str:
+            return i.to_bytes(16, "big").hex()
+
+    elif config.mode == "splitmix":
+
+        def make_text(i: int) -> str:
+            hi = ((i >> 64) ^ seed_mask) & _MASK64
+            lo = i & _MASK64
+            value = (_splitmix64(hi) << 64) | _splitmix64(lo)
+            return value.to_bytes(16, "big").hex()
+
+    else:
+        raise ValueError(
+            f"未知枚举模式 {config.mode!r}（可选：counter、splitmix）"
+        )
+
     def snapshot(*, hit: bool) -> dict:
         return {
             "kind": "enumerate_summary",
@@ -136,24 +163,26 @@ def run_enumerate(
         }
 
     hit = False
-    while True:
-        if config.max_trials is not None and run_trials >= config.max_trials:
-            break
-        if index >= DOMAIN_SIZE:
-            break
+    stop = DOMAIN_SIZE
+    if max_trials is not None:
+        stop = min(stop, index + max_trials)
+    cp = common_prefix
 
-        text = candidate(index, config.mode, config.seed)
-        digest = backend.digest_hex(text.encode("ascii"))
-        score = common_prefix(text, digest)
+    while index < stop:
+        text = make_text(index)
+        digest = digest_hex(text.encode("ascii"))
+        # 快速路径：首字符不同时公共前缀必为 0，省去逐字符比较。
+        # 逐字符比较只占约 1/16 的迭代，整体吞吐因此接近翻倍。
+        score = cp(text, digest) if text[0] == digest[0] else 0
 
         if score > best_score:
             best_score, best_input, best_digest = score, text, digest
 
-        target_reached = score >= config.target_k
+        index += 1
         trials += 1
         run_trials += 1
 
-        if target_reached:
+        if score >= target_k:
             hit = True
             if result_writer is not None:
                 result_writer.write(
@@ -163,20 +192,17 @@ def run_enumerate(
                         "score": score,
                         "input": text,
                         "digest": digest,
-                        "index": index,
+                        "index": index - 1,
                         "mode": config.mode,
                         "seed": config.seed,
                     }
                 )
-            index += 1
             break
-
-        index += 1
 
         if (
             checkpoint is not None
-            and config.checkpoint_every
-            and run_trials % config.checkpoint_every == 0
+            and checkpoint_every
+            and run_trials % checkpoint_every == 0
         ):
             state = {
                 "kind": "enumerate",
