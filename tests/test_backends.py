@@ -3,13 +3,16 @@
 import hashlib
 import unittest
 
+from md5fp import backends as backends_module
 from md5fp.backends import (
     PythonBackend,
     available_backends,
+    backend_infos,
     get_backend,
     register_backend,
+    validate_backend,
 )
-from md5fp.backends.base import Backend
+from md5fp.backends.base import Backend, common_prefix
 
 
 class PythonBackendTests(unittest.TestCase):
@@ -51,6 +54,54 @@ class RegistryTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             register_backend(Nameless)
+
+
+class MetadataTests(unittest.TestCase):
+    def test_python_info(self):
+        info = PythonBackend().info()
+        self.assertEqual(info["name"], "python")
+        self.assertEqual(info["device"], "cpu")
+        self.assertIn("priority", info)
+        self.assertIn("supports_batch", info)
+
+    def test_backend_infos(self):
+        names = [info["name"] for info in backend_infos()]
+        self.assertIn("python", names)
+
+    def test_validate_backend(self):
+        self.assertTrue(validate_backend("python"))
+
+    def test_score_many_matches_per_item(self):
+        backend = PythonBackend()
+        texts = [
+            "0" * 32,
+            "0" * 31 + "1",
+            "a" * 32,
+            "0123456789abcdef0123456789abcdef",
+        ]
+        expected = [
+            common_prefix(text, backend.digest_hex(text.encode("ascii")))
+            for text in texts
+        ]
+        self.assertEqual(backend.score_many(texts), expected)
+
+
+class AutoSelectionTests(unittest.TestCase):
+    def test_auto_prefers_higher_priority(self):
+        class HighPriority(Backend):
+            name = "test-high-priority"
+            priority = 999
+
+            def digest_hex(self, data: bytes) -> str:
+                return hashlib.md5(data).hexdigest()
+
+        register_backend(HighPriority)
+        try:
+            self.assertEqual(get_backend("auto").name, "test-high-priority")
+        finally:
+            backends_module._REGISTRY.pop("test-high-priority", None)
+            backends_module._resolve.cache_clear()
+            get_backend.cache_clear()
 
 
 if __name__ == "__main__":
