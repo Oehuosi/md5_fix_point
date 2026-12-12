@@ -1,4 +1,8 @@
-"""后端注册表与选择逻辑。"""
+"""后端注册表、选择与校验。
+
+``auto`` 选择规则：在可用后端中按 ``priority`` 从高到低取第一个，
+同优先级按名字排序，保证选择结果确定。
+"""
 
 from __future__ import annotations
 
@@ -11,16 +15,15 @@ __all__ = [
     "Backend",
     "PythonBackend",
     "available_backends",
+    "backend_infos",
     "get_backend",
     "register_backend",
+    "validate_backend",
 ]
 
 _REGISTRY: dict[str, type[Backend]] = {
     PythonBackend.name: PythonBackend,
 }
-
-#: ``--backend auto`` 时按优先级尝试的后端；初版只有 Python。
-_AUTO_PRIORITY = ("python",)
 
 
 def register_backend(cls: type[Backend]) -> type[Backend]:
@@ -28,25 +31,38 @@ def register_backend(cls: type[Backend]) -> type[Backend]:
     if not getattr(cls, "name", None) or cls.name == "base":
         raise ValueError("后端类必须有唯一的 name 属性")
     _REGISTRY[cls.name] = cls
+    _resolve.cache_clear()
+    get_backend.cache_clear()
     return cls
 
 
 def available_backends() -> list[str]:
     """返回当前环境可用的后端名（已排序）。"""
-    get_backend.cache_clear()
-    return sorted(
-        name for name, cls in _REGISTRY.items() if cls.is_available()
-    )
+    return sorted(name for name, cls in _REGISTRY.items() if cls.is_available())
+
+
+def backend_infos() -> list[dict]:
+    """返回所有可用后端的元数据，按名字排序。"""
+    return [
+        cls().info()
+        for name, cls in sorted(_REGISTRY.items())
+        if cls.is_available()
+    ]
+
+
+def _auto_candidates() -> list[type[Backend]]:
+    candidates = [cls for cls in _REGISTRY.values() if cls.is_available()]
+    candidates.sort(key=lambda cls: (-cls.priority, cls.name))
+    return candidates
 
 
 @lru_cache(maxsize=None)
 def _resolve(name: str) -> type[Backend]:
     if name == "auto":
-        for candidate in _AUTO_PRIORITY:
-            cls = _REGISTRY.get(candidate)
-            if cls is not None and cls.is_available():
-                return cls
-        raise RuntimeError("没有可用的计算后端")
+        candidates = _auto_candidates()
+        if not candidates:
+            raise RuntimeError("没有可用的计算后端")
+        return candidates[0]
     try:
         cls = _REGISTRY[name]
     except KeyError:
@@ -62,3 +78,8 @@ def _resolve(name: str) -> type[Backend]:
 def get_backend(name: str = "auto") -> Backend:
     """按名字取后端实例（带缓存）。``auto`` 选取优先级最高的可用后端。"""
     return _resolve(name)()
+
+
+def validate_backend(name: str = "auto", samples=None) -> bool:
+    """校验指定后端与标准库逐字节一致。"""
+    return get_backend(name).validate(samples)
