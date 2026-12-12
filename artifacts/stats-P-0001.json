@@ -171,8 +171,69 @@
         "cyclic_nodes": 79.2,
         "mean_rho": 97.3
       }
+    },
+    {
+      "d": 7,
+      "n": 268435456,
+      "variant": "prefix",
+      "pad_to": 0,
+      "fixed_points": 0,
+      "cycles": 15,
+      "cyclic_nodes": 39945,
+      "mean_rho": 32452.1,
+      "mean_tail": 5862.9,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 20534.3,
+        "mean_rho": 20534.3
+      },
+      "build_seconds": 161.963,
+      "scan_seconds": 250.762,
+      "control_status": "deferred: d=7 K=100 not run (per plan)",
+      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
+    },
+    {
+      "d": 7,
+      "n": 268435456,
+      "variant": "suffix",
+      "pad_to": 0,
+      "fixed_points": 1,
+      "cycles": 12,
+      "cyclic_nodes": 23329,
+      "mean_rho": 21264.4,
+      "mean_tail": 7333.7,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 20534.3,
+        "mean_rho": 20534.3
+      },
+      "build_seconds": 166.525,
+      "scan_seconds": 250.93,
+      "control_status": "deferred: d=7 K=100 not run (per plan)",
+      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
+    },
+    {
+      "d": 7,
+      "n": 268435456,
+      "variant": "prefix",
+      "pad_to": 32,
+      "fixed_points": 1,
+      "cycles": 10,
+      "cyclic_nodes": 20489,
+      "mean_rho": 32727.4,
+      "mean_tail": 21659.8,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 20534.3,
+        "mean_rho": 20534.3
+      },
+      "build_seconds": 170.809,
+      "scan_seconds": 246.255,
+      "control_status": "deferred: d=7 K=100 not run (per plan)",
+      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
     }
   ],
   "conclusion": "d=5 完全落在随机映射分布内（循环节点 56 百分位，z=+0.12；mean_rho 7 百分位，z=-1.20）。d=6 在 K=100 下循环节点为 88 百分位（z=+1.29）、mean_rho 22 百分位（z=-0.84）；此前 K=20 的 95 百分位是小样本波动。d=5,6 均无显著偏离证据，d=7 未运行。",
-  "variants_conclusion": "d=5/6 的 suffix 与 pad-to-32 变体全部落在随机映射分布内（|z|<=1.93，最大为 d=6 pad32 的 mean_rho z=+1.93）；未发现方向性偏差或输入长度敏感性。随机对照按 d 复用同一 K=100 分布。"
+  "variants_conclusion": "d=5/6 的 suffix 与 pad-to-32 变体全部落在随机映射分布内（|z|<=1.93，最大为 d=6 pad32 的 mean_rho z=+1.93）；未发现方向性偏差或输入长度敏感性。随机对照按 d 复用同一 K=100 分布。",
+  "d7_conclusion": "d=7 三个变体各为单次实现（每变体约 7 分钟）。prefix 的循环节点 39,945 约为理论均值20,534 的 1.95 倍，但这在单次实现的 O(1) 量级涨落范围内；随机对照（K=100）按安排暂缓，因此不对 d=7 是否偏离随机函数下结论。"
 }
