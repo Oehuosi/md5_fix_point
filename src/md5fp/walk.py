@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import signal
@@ -125,6 +126,52 @@ class ResultLog:
             self._handle.close()
 
 
+class _HashlibBackend:
+    """内置的零依赖后端（默认）。"""
+
+    name = "python"
+
+    def __init__(self) -> None:
+        try:
+            hashlib.md5(b"", usedforsecurity=False)
+            self._func = lambda data: hashlib.md5(data, usedforsecurity=False).hexdigest()
+        except TypeError:  # pragma: no cover - 老实现
+            self._func = lambda data: hashlib.md5(data).hexdigest()
+
+    def digest_hex(self, data: bytes) -> str:
+        return self._func(data)
+
+
+def _load_backend(name: str, module_spec: Optional[str]):
+    """解析后端。
+
+    - ``--backend-module module:Class``：加载任意实现了 ``digest_hex`` 的对象；
+    - ``--backend python``：内置 hashlib（单文件、零依赖）；
+    - ``--backend auto|<name>``：尝试从已安装的 ``md5fp`` 加载；
+      ``auto`` 在未安装时回退到内置实现。
+    """
+    if module_spec:
+        module_name, _, class_name = module_spec.partition(":")
+        if not module_name or not class_name:
+            raise ValueError("--backend-module 需要 module:ClassName 形式")
+        module = importlib.import_module(module_name)
+        backend = getattr(module, class_name)()
+        if not hasattr(backend, "digest_hex"):
+            raise TypeError(f"{module_spec} 没有 digest_hex 方法")
+        return backend
+    if name == "python":
+        return _HashlibBackend()
+    try:
+        from md5fp.backends import get_backend
+    except Exception as exc:  # md5fp 未安装
+        if name == "auto":
+            return _HashlibBackend()
+        raise RuntimeError(
+            f"无法加载后端 {name!r}（{exc}）；可改用 --backend-module module:ClassName"
+        ) from exc
+    return get_backend(name)
+
+
 def _install_signal_handlers() -> None:
     def _handler(signum, frame):  # noqa: ARG001 - signal 回调签名
         _STOP[0] = True
@@ -148,6 +195,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-trials", type=int, default=None, help="本次运行最多尝试次数")
     parser.add_argument("--flush-every", type=int, default=100_000, help="每多少次尝试写一次状态")
     parser.add_argument("--flush-seconds", type=float, default=5.0, help="每隔多少秒写一次状态")
+    parser.add_argument(
+        "--backend",
+        default="python",
+        help="python（内置、零依赖） | auto | 已注册后端名（需安装 md5fp）",
+    )
+    parser.add_argument(
+        "--backend-module",
+        default=None,
+        help="自定义后端：module:ClassName（对象需实现 digest_hex）",
+    )
     parser.add_argument("--quiet", action="store_true", help="不打印进度")
 
 
@@ -175,6 +232,7 @@ def _status_payload(
         "pid": os.getpid(),
         "host": socket.gethostname(),
         "target_k": args.target_k,
+        "backend": getattr(args, "backend", None),
         "start_index": start_index,
         "start_hex": index_to_hex(start_index),
         "end_index": end_index if end_index < DOMAIN_SIZE else None,
@@ -237,6 +295,15 @@ def run_from_namespace(args) -> int:
     _STOP[0] = False
     _install_signal_handlers()
 
+    try:
+        backend = _load_backend(args.backend, args.backend_module)
+    except Exception as exc:  # noqa: BLE001 - 启动期错误直接报告
+        print(f"后端加载失败：{exc}", file=sys.stderr)
+        return 2
+    digest_hex = backend.digest_hex
+    if getattr(backend, "name", None):
+        args.backend = backend.name  # 状态文件记录实际使用的后端
+
     base_trials = trials
     run_started = time.perf_counter()
     last_flush_trials = trials
@@ -258,7 +325,6 @@ def run_from_namespace(args) -> int:
         )
     )
 
-    md5 = hashlib.md5
     flush_every = max(0, args.flush_every)
     flush_seconds = max(0.0, args.flush_seconds)
 
@@ -272,7 +338,7 @@ def run_from_namespace(args) -> int:
                 break
 
             text = index.to_bytes(16, "big").hex()
-            digest = md5(text.encode("ascii")).hexdigest()
+            digest = digest_hex(text.encode("ascii"))
             score = common_prefix(text, digest) if text[0] == digest[0] else 0
 
             if score > best_score:

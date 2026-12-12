@@ -50,6 +50,8 @@ $$
 | `--max-trials` | 本次运行最多尝试次数（到上限即暂停，可续跑） |
 | `--flush-every` | 每多少次尝试写一次状态（默认 100000） |
 | `--flush-seconds` | 每隔多少秒写一次状态（默认 5） |
+| `--backend` | `python`（默认，内置零依赖） / `auto` / 已注册后端名 |
+| `--backend-module` | 自定义后端：`module:ClassName`（对象需实现 `digest_hex`） |
 | `--quiet` | 不打印进度 |
 
 关于 `--start` / `--end` 的解析：
@@ -57,6 +59,18 @@ $$
 - 恰好 32 个 `[0-9a-f]` 字符的字符串按**十六进制**解析；
 - 其他形式按 Python 整数字面量解析，支持 `0x...`、`0b...`、十进制；
 - 建议跨越半个空间时显式写 `0x...`，避免 32 位十进制与 hex 的歧义。
+
+## 3.1 后端选择
+
+- **默认**：`--backend python`，使用文件内置的 hashlib 实现，不导入 `md5fp`，
+  因此 `walk.py` 可以单独拷贝到设备上运行。
+- **已安装 `md5fp`**：`--backend auto`（按优先级选最快可用后端）或
+  `--backend <name>`（指定后端）。
+- **外部模块**：`--backend-module module:ClassName`，加载任意提供
+  `digest_hex(data: bytes) -> str` 的对象。适合在设备上放一个编译好的模块，
+  而不安装完整包。
+
+多后端框架的整体设计见 [`BACKENDS.md`](BACKENDS.md)。
 
 ## 4. 多设备切分
 
