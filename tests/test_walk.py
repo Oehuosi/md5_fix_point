@@ -1,6 +1,7 @@
 """单核有序遍历接口的测试。"""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -140,6 +141,60 @@ class RunTests(unittest.TestCase):
     def test_rejects_bad_target_k(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = self._args(tmp, start="0", end="10", target_k="0")
+            self.assertEqual(walk.run_from_namespace(args), 2)
+
+
+class BackendOptionTests(unittest.TestCase):
+    def _args(self, tmp, **overrides):
+        argv = [
+            "--status", str(Path(tmp) / "status.json"),
+            "--results", str(Path(tmp) / "results.jsonl"),
+            "--quiet",
+        ]
+        for key, value in overrides.items():
+            if value is True:
+                argv.append(f"--{key.replace('_', '-')}")
+            elif value is not None:
+                argv.extend([f"--{key.replace('_', '-')}", str(value)])
+        return walk.build_parser().parse_args(argv)
+
+    def test_status_records_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = self._args(tmp, start="0", end="100", target_k="32")
+            self.assertEqual(walk.run_from_namespace(args), 0)
+            status = json.loads((Path(tmp) / "status.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["backend"], "python")
+
+    def test_backend_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp) / "custom_backend.py"
+            module.write_text(
+                "import hashlib\n"
+                "class CustomBackend:\n"
+                "    name = 'custom'\n"
+                "    def digest_hex(self, data):\n"
+                "        return hashlib.md5(data).hexdigest()\n",
+                encoding="utf-8",
+            )
+            sys.path.insert(0, tmp)
+            try:
+                args = self._args(
+                    tmp,
+                    start="0",
+                    end="1000",
+                    target_k="1",
+                    backend_module="custom_backend:CustomBackend",
+                )
+                self.assertEqual(walk.run_from_namespace(args), 0)
+                status = json.loads((Path(tmp) / "status.json").read_text(encoding="utf-8"))
+                self.assertEqual(status["next_index"], 1000)
+                self.assertEqual(status["backend"], "custom")
+            finally:
+                sys.path.remove(tmp)
+
+    def test_unknown_backend_returns_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = self._args(tmp, start="0", end="10", backend="does-not-exist")
             self.assertEqual(walk.run_from_namespace(args), 2)
 
 
