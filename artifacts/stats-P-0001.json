@@ -189,8 +189,30 @@
       },
       "build_seconds": 161.963,
       "scan_seconds": 250.762,
-      "control_status": "deferred: d=7 K=100 not run (per plan)",
-      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
+      "control_status": "completed: K=100, 8-way sharded",
+      "random_control": {
+        "trials": 100,
+        "seed": 0,
+        "method": "8-way sharded, global trial seeds Random(seed+t)",
+        "cyclic_nodes": {
+          "mean": 21524.42,
+          "sd": 11936.287,
+          "min": 2110.0,
+          "max": 50837.0,
+          "observed": 39945,
+          "percentile": 89.0,
+          "z": 1.543
+        },
+        "mean_rho": {
+          "mean": 20915.36,
+          "sd": 6677.726,
+          "min": 9580.281,
+          "max": 54487.134,
+          "observed": 32452.1,
+          "percentile": 97.0,
+          "z": 1.728
+        }
+      }
     },
     {
       "d": 7,
@@ -209,8 +231,30 @@
       },
       "build_seconds": 166.525,
       "scan_seconds": 250.93,
-      "control_status": "deferred: d=7 K=100 not run (per plan)",
-      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
+      "control_status": "completed: K=100, 8-way sharded",
+      "random_control": {
+        "trials": 100,
+        "seed": 0,
+        "method": "8-way sharded, global trial seeds Random(seed+t)",
+        "cyclic_nodes": {
+          "mean": 21524.42,
+          "sd": 11936.287,
+          "min": 2110.0,
+          "max": 50837.0,
+          "observed": 23329,
+          "percentile": 62.0,
+          "z": 0.151
+        },
+        "mean_rho": {
+          "mean": 20915.36,
+          "sd": 6677.726,
+          "min": 9580.281,
+          "max": 54487.134,
+          "observed": 21264.4,
+          "percentile": 57.0,
+          "z": 0.052
+        }
+      }
     },
     {
       "d": 7,
@@ -229,11 +273,33 @@
       },
       "build_seconds": 170.809,
       "scan_seconds": 246.255,
-      "control_status": "deferred: d=7 K=100 not run (per plan)",
-      "note": "单次实现；涨落与均值同阶，未做随机对照前不能判断是否偏离"
+      "control_status": "completed: K=100, 8-way sharded",
+      "random_control": {
+        "trials": 100,
+        "seed": 0,
+        "method": "8-way sharded, global trial seeds Random(seed+t)",
+        "cyclic_nodes": {
+          "mean": 21524.42,
+          "sd": 11936.287,
+          "min": 2110.0,
+          "max": 50837.0,
+          "observed": 20489,
+          "percentile": 52.0,
+          "z": -0.087
+        },
+        "mean_rho": {
+          "mean": 20915.36,
+          "sd": 6677.726,
+          "min": 9580.281,
+          "max": 54487.134,
+          "observed": 32727.4,
+          "percentile": 97.0,
+          "z": 1.769
+        }
+      }
     }
   ],
   "conclusion": "d=5 完全落在随机映射分布内（循环节点 56 百分位，z=+0.12；mean_rho 7 百分位，z=-1.20）。d=6 在 K=100 下循环节点为 88 百分位（z=+1.29）、mean_rho 22 百分位（z=-0.84）；此前 K=20 的 95 百分位是小样本波动。d=5,6 均无显著偏离证据，d=7 未运行。",
   "variants_conclusion": "d=5/6 的 suffix 与 pad-to-32 变体全部落在随机映射分布内（|z|<=1.93，最大为 d=6 pad32 的 mean_rho z=+1.93）；未发现方向性偏差或输入长度敏感性。随机对照按 d 复用同一 K=100 分布。",
-  "d7_conclusion": "d=7 三个变体各为单次实现（每变体约 7 分钟）。prefix 的循环节点 39,945 约为理论均值20,534 的 1.95 倍，但这在单次实现的 O(1) 量级涨落范围内；随机对照（K=100）按安排暂缓，因此不对 d=7 是否偏离随机函数下结论。"
+  "d7_conclusion": "d=7 K=100 对照完成（8 进程分片，合并后与顺序运行等价）。随机分布：cyclic_nodes mean=21,524 sd=11,936（range 2,110–50,837），mean_rho mean=20,915 sd=6,678（range 9,580–54,487）。prefix 的 z=+1.54/+1.73（89%/97%），pad-to-32 的 mean_rho z=+1.77（97%），suffix 接近中位数（62%/57%）。三种变体均落在随机分布内；在 6 次比较下，97 百分位不构成偏离证据。"
 }
