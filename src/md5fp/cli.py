@@ -23,7 +23,8 @@ from typing import Optional
 
 from . import __version__
 from . import walk as walk_module
-from .backends import available_backends, get_backend
+from .backends import available_backends, backend_infos, get_backend
+from .bench import DEFAULT_BATCH_SIZE, DEFAULT_TRIALS, run_bench
 from .checkpoint import Checkpoint
 from .core import DOMAIN_SIZE, f, is_fixed_point, prefix_score, require_hex32
 from .manifest import collect_manifest, write_manifest
@@ -112,6 +113,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_walk = sub.add_parser("walk", help="单核有序暴力遍历（边缘设备接口）")
     walk_module.add_arguments(p_walk)
+
+    p_bench = sub.add_parser("bench", help="多后端吞吐基准（P-0005）")
+    p_bench.add_argument("--backend", default="all", help="all 或后端名")
+    p_bench.add_argument("--trials", type=int, default=DEFAULT_TRIALS)
+    p_bench.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    p_bench.add_argument("--run-dir", type=str, default=None)
+    p_bench.add_argument("--out", type=str, default=None)
 
     sub.add_parser("backends", help="列出可用计算后端")
     sub.add_parser("self-check", help="用已知公开纪录验证链路")
@@ -251,20 +259,41 @@ def _cmd_orbit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bench(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir) if args.run_dir else None
+    out_path = Path(args.out) if args.out else None
+    if run_dir is not None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        if out_path is None:
+            out_path = run_dir / "results.jsonl"
+        manifest_path = run_dir / "manifest.json"
+        if not manifest_path.exists():
+            write_manifest(
+                manifest_path,
+                collect_manifest(
+                    params={
+                        "command": "bench",
+                        "backend": args.backend,
+                        "trials": args.trials,
+                        "batch_size": args.batch_size,
+                    }
+                ),
+            )
+
+    names = available_backends() if args.backend == "all" else [args.backend]
+    records = run_bench(names, trials=args.trials, batch_size=args.batch_size)
+
+    if out_path is not None:
+        with ResultWriter(out_path) as writer:
+            for record in records:
+                writer.write(record)
+
+    _print_json({"records": records})
+    return 0
+
+
 def _cmd_backends(_: argparse.Namespace) -> int:
-    names = available_backends()
-    _print_json(
-        {
-            "available": names,
-            "backends": [
-                {
-                    "name": get_backend(name).name,
-                    "description": get_backend(name).description,
-                }
-                for name in names
-            ],
-        }
-    )
+    _print_json({"available": available_backends(), "backends": backend_infos()})
     return 0
 
 
@@ -299,6 +328,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_orbit(args)
     if args.command == "walk":
         return walk_module.run_from_namespace(args)
+    if args.command == "bench":
+        return _cmd_bench(args)
     if args.command == "backends":
         return _cmd_backends(args)
     if args.command == "self-check":
