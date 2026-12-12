@@ -40,7 +40,8 @@
           "observed": 829.0,
           "z": -1.201
         }
-      }
+      },
+      "pad_to": 0
     },
     {
       "d": 6,
@@ -76,8 +77,102 @@
           "percentile": 22.0,
           "z": -0.845
         }
+      },
+      "pad_to": 0
+    },
+    {
+      "d": 5,
+      "n": 1048576,
+      "variant": "suffix",
+      "pad_to": 0,
+      "fixed_points": 0,
+      "cycles": 6,
+      "cyclic_nodes": 1992,
+      "mean_rho": 1231.6,
+      "mean_tail": 624.1,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 1283.4,
+        "mean_rho": 1283.4
+      },
+      "control_reused_from": "d=5 prefix K=100",
+      "z_cyclic_nodes": 0.941,
+      "z_mean_rho": -0.089,
+      "percentile_normal_approx": {
+        "cyclic_nodes": 82.7,
+        "mean_rho": 46.5
+      }
+    },
+    {
+      "d": 5,
+      "n": 1048576,
+      "variant": "prefix",
+      "pad_to": 32,
+      "fixed_points": 0,
+      "cycles": 9,
+      "cyclic_nodes": 939,
+      "mean_rho": 1166.7,
+      "mean_tail": 580.3,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 1283.4,
+        "mean_rho": 1283.4
+      },
+      "control_reused_from": "d=5 prefix K=100",
+      "z_cyclic_nodes": -0.542,
+      "z_mean_rho": -0.268,
+      "percentile_normal_approx": {
+        "cyclic_nodes": 29.4,
+        "mean_rho": 39.4
+      }
+    },
+    {
+      "d": 6,
+      "n": 16777216,
+      "variant": "suffix",
+      "pad_to": 0,
+      "fixed_points": 2,
+      "cycles": 9,
+      "cyclic_nodes": 528,
+      "mean_rho": 3979.6,
+      "mean_tail": 3586.0,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 5133.6,
+        "mean_rho": 5133.6
+      },
+      "control_reused_from": "d=6 prefix K=100",
+      "z_cyclic_nodes": -1.656,
+      "z_mean_rho": -0.722,
+      "percentile_normal_approx": {
+        "cyclic_nodes": 4.9,
+        "mean_rho": 23.5
+      }
+    },
+    {
+      "d": 6,
+      "n": 16777216,
+      "variant": "prefix",
+      "pad_to": 32,
+      "fixed_points": 0,
+      "cycles": 4,
+      "cyclic_nodes": 6923,
+      "mean_rho": 8269.9,
+      "mean_tail": 2691.6,
+      "theory": {
+        "fixed_points": 1.0,
+        "cyclic_nodes": 5133.6,
+        "mean_rho": 5133.6
+      },
+      "control_reused_from": "d=6 prefix K=100",
+      "z_cyclic_nodes": 0.813,
+      "z_mean_rho": 1.933,
+      "percentile_normal_approx": {
+        "cyclic_nodes": 79.2,
+        "mean_rho": 97.3
       }
     }
   ],
-  "conclusion": "d=5 完全落在随机映射分布内（循环节点 56 百分位，z=+0.12；mean_rho 7 百分位，z=-1.20）。d=6 在 K=100 下循环节点为 88 百分位（z=+1.29）、mean_rho 22 百分位（z=-0.84）；此前 K=20 的 95 百分位是小样本波动。d=5,6 均无显著偏离证据，d=7 未运行。"
+  "conclusion": "d=5 完全落在随机映射分布内（循环节点 56 百分位，z=+0.12；mean_rho 7 百分位，z=-1.20）。d=6 在 K=100 下循环节点为 88 百分位（z=+1.29）、mean_rho 22 百分位（z=-0.84）；此前 K=20 的 95 百分位是小样本波动。d=5,6 均无显著偏离证据，d=7 未运行。",
+  "variants_conclusion": "d=5/6 的 suffix 与 pad-to-32 变体全部落在随机映射分布内（|z|<=1.93，最大为 d=6 pad32 的 mean_rho z=+1.93）；未发现方向性偏差或输入长度敏感性。随机对照按 d 复用同一 K=100 分布。"
 }
