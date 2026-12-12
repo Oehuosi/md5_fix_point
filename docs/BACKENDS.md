@@ -1,0 +1,218 @@
+# 多后端框架设计
+
+本文描述 `md5fp` 的多后端架构：目标、分层、后端契约、选择与校验方式，
+以及两种入口（`walk` 与 `enumerate`/`orbit`）如何共用同一套后端。
+当前只实现了 Python 后端，其余后端按本文的接口逐步接入。
+
+---
+
+## 1. 目标与非目标
+
+**目标**
+
+- 同一套搜索/观测逻辑可以运行在 Python、C/C++/Rust 标量、CPU 向量指令与 GPU 上；
+- 两种入口都保持可用：
+  - `walk`：单文件、零依赖、单核、有序、可断点续跑（边缘设备）；
+  - `md5fp enumerate` / `orbit`：包内常规入口；
+- 提供统一的正确性对拍与吞吐基准（P-0005）；
+- 新增后端不需要改搜索层，只需实现一个类并注册。
+
+**非目标**
+
+- 本轮不实现具体的高性能后端（C/Rust/SIMD/GPU），只搭结构与接口；
+- 不追求一次就把搜索层改成批量流水线；批量化留到第一个向量化后端落地时接入。
+
+## 2. 分层架构
+
+```mermaid
+flowchart TB
+    subgraph Entry[入口层]
+        W["walk.py<br/>单文件 · 零依赖 · 可恢复"]
+        C["md5fp CLI<br/>enumerate / orbit"]
+        B["md5fp bench<br/>P-0005 基准"]
+    end
+    subgraph Core[核心层]
+        S["搜索与观测<br/>候选生成 · 评分 · 检查点"]
+        R["后端注册与选择<br/>registry · priority · validate"]
+    end
+    subgraph Backend[后端层]
+        P["PythonBackend<br/>hashlib（已实现）"]
+        CS["C / C++ / Rust 标量"]
+        SIMD["CPU SIMD<br/>AVX2 · AVX-512 · NEON · RVV"]
+        NV["NVIDIA CUDA"]
+        AMD["AMD HIP / ROCm"]
+        OCL["OpenCL / Vulkan<br/>Intel 核显 · Mali · AMD"]
+    end
+    W -->|默认内置| P
+    W -.->|安装 md5fp 或 --backend-module| R
+    C --> S --> R
+    B --> R
+    R --> P
+    R -.-> CS
+    R -.-> SIMD
+    R -.-> NV
+    R -.-> AMD
+    R -.-> OCL
+```
+
+ASCII 版本（便于纯文本环境阅读）：
+
+```
+[入口层]
+  walk.py（单文件/零依赖）     md5fp enumerate/orbit      md5fp bench
+        |                            |                       |
+        | 默认内置                    +-----------+-----------+
+        v                                        v
+  PythonBackend（hashlib）              后端注册与选择（registry/priority/validate）
+        ^                                        |
+        |                              +---------+---------+---------+
+        |                              |         |         |         |
+     （可选）                       Python   C/C++/Rust  SIMD      GPU
+  --backend auto / --backend-module  (已实现)  (计划)    (计划)    (计划)
+```
+
+### 2.1 入口层
+
+| 入口 | 定位 | 后端支持 |
+|---|---|---|
+| `walk.py` | 边缘设备：单核、有序、可恢复、单文件零依赖 | 默认内置 hashlib；装 `md5fp` 后可用 `--backend`，或 `--backend-module` 加载外部实现 |
+| `md5fp enumerate` / `orbit` | 常规搜索与观测 | 通过注册表选择，`--backend auto|<name>` |
+| `md5fp bench` | P-0005 吞吐基准 | 遍历所有可用后端，做正确性对拍与吞吐测量 |
+
+### 2.2 核心层
+
+- 候选生成、评分、检查点、结果落盘与具体后端无关；
+- 只依赖 `Backend` 接口；
+- 负责把 `(index, mode, seed)` 映射为确定的候选序列。
+
+### 2.3 后端层
+
+后端只回答一个问题：**给定字节串，返回 32 位小写 hexdigest**。
+其余能力（批量、设备信息、优先级）都是可选的。
+
+## 3. 后端契约
+
+`src/md5fp/backends/base.py` 中的 `Backend`：
+
+| 成员 | 类型 | 说明 |
+|---|---|---|
+| `name` | 类属性 | 唯一短名，`--backend` 用它选择 |
+| `description` | 类属性 | 一句话说明 |
+| `device` | 类属性 | `cpu` / `gpu` / `accelerator` |
+| `priority` | 类属性 | `auto` 选择时的优先级，越大越优先 |
+| `supports_batch` | 类属性 | 是否实现了真正的批量路径 |
+| `is_available()` | 类方法 | 当前环境是否可用（如 GPU 存在、驱动可用） |
+| `digest_hex(data)` | 抽象方法 | **唯一必须实现的方法** |
+| `digest_hex_many(batch)` | 方法 | 批量摘要，默认逐项循环；向量化后端覆写 |
+| `score_many(texts, k)` | 方法 | 批量算公共前缀分数；GPU 后端可把生成/摘要/比较融合 |
+| `validate(samples)` | 方法 | 与标准库 `hashlib` 逐字节对拍 |
+| `info()` | 方法 | 元数据字典，供 `md5fp backends` 与 `bench` 使用 |
+
+**新后端的硬性要求**：必须通过 `validate()`，即与 `PythonBackend` 逐字节一致。
+正确性优先于速度；不一致的后端不允许进入 `auto`。
+
+## 4. 选择、校验与回退
+
+```
+--backend auto
+      │
+      ▼
+可用后端列表 ──按 priority 降序、名字升序──► 取第一个
+      │
+      ▼
+实例化 ──► validate() ──失败──► 回退 Python（auto）或报错（显式指定）
+```
+
+- `auto`：确定性选择，不依赖环境随机性；
+- 显式 `--backend <name>`：找不到或校验失败直接报错，避免"悄悄降级"；
+- `md5fp bench` 会先对每个后端 `validate()`，把 `correct` 写进结果。
+
+## 5. 批量协议
+
+搜索层的性能瓶颈通常不是 MD5 本身，而是 Python 逐项调用的开销。
+因此后端提供两级接口：
+
+1. `digest_hex_many(batch)`：批量摘要，适合向量化实现；
+2. `score_many(texts, target_k)`：批量"摘要 + 前缀比较"，适合 GPU 把整段
+   流水线融合，减少主机-设备往返。
+
+默认实现都以 `digest_hex` 为原子操作，行为与逐项调用完全一致。
+**本轮 `enumerate` 仍逐项调用后端**；等第一个向量化后端接入时，再把
+`run_enumerate` 改成按批消费 `score_many` 的结果，并用现有测试保证语义不变。
+
+## 6. 两种入口如何使用后端
+
+### 6.1 `walk`（边缘设备）
+
+- 默认 `--backend python`：使用文件内置的 hashlib 实现，**不导入 md5fp**，
+  因此可以单独拷贝 `walk.py` 运行；
+- `--backend auto|<name>`：尝试从已安装的 `md5fp` 加载后端；
+  `auto` 在未安装时回退到内置实现；
+- `--backend-module module:ClassName`：加载任意提供 `digest_hex` 的对象，
+  适合在设备上放一个编译好的模块（C 扩展、ctypes 包装等）。
+
+这满足"启动与调度单文件零依赖；加速版本依赖 md5fp（或外部模块）"的分工。
+
+### 6.2 `enumerate` / `orbit`（常规入口）
+
+- 通过 `get_backend(name)` 从注册表取实例；
+- 搜索循环只调用 `backend.digest_hex`，替换后端不需要改搜索代码；
+- `--backend auto` 默认选择优先级最高的可用后端。
+
+## 7. 后端矩阵（规划）
+
+| 类别 | 后端 | 状态 |
+|---|---|---|
+| CPU 标量 | Python (`hashlib`) | **已实现** |
+| CPU 标量 | C / C++ / Rust | 计划 |
+| CPU 向量 | x86 AVX2 / AVX-512 | 计划 |
+| CPU 向量 | ARM NEON / SVE | 计划 |
+| CPU 向量 | RISC-V RVV | 计划 |
+| GPU | NVIDIA CUDA | 计划 |
+| GPU | **AMD HIP / ROCm** | 计划 |
+| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | 计划 |
+| GPU | Vulkan compute（跨厂商兜底） | 可选 |
+
+OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
+CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。
+
+## 8. 目录结构
+
+```
+src/md5fp/
+├── backends/
+│   ├── base.py        # Backend 契约：digest_hex / batch / validate / info
+│   ├── python.py      # 已实现的基准后端
+│   └── __init__.py    # 注册表、auto 选择、校验入口
+├── bench.py           # P-0005：正确性 + 单条/批量吞吐
+├── search/            # 与后端无关的搜索逻辑
+├── walk.py            # 单文件入口（默认内置后端）
+└── cli.py             # md5fp 子命令：enumerate/orbit/bench/backends/walk
+```
+
+## 9. 新增一个后端的清单
+
+1. 新建 `backends/<name>.py`，继承 `Backend`；
+2. 设置 `name` / `description` / `device` / `priority` / `supports_batch`；
+3. 实现 `digest_hex`；如果支持批量，覆写 `digest_hex_many` 或 `score_many`；
+4. 在 `backends/__init__.py` 注册；
+5. 在 `tests/test_backends.py` 增加与 `PythonBackend` 的一致性用例；
+6. 运行 `md5fp bench --backend <name>`，把 `correct` 与吞吐记录进
+   `artifacts/backends.json`；
+7. 在 `docs/EXPERIMENTS.md` 的 P-0005 下登记结果。
+
+## 10. 可复现性与正确性
+
+- `validate()` 使用确定性样本，任何环境都可重复；
+- `bench` 使用固定输入集合，比较的是后端吞吐而非候选生成；
+- 后端选择结果确定（优先级 + 名字排序），不会因环境不同而悄悄换实现；
+- 所有吞吐结果都写入带 `manifest.json` 的 run 目录。
+
+## 11. 后续接入顺序（建议）
+
+1. **Rust 或 C 标量**：验证接口与性能收益，作为第一个非 Python 实现；
+2. **x86 AVX2**：最容易验证的向量化路径；
+3. **ARM NEON / RISC-V RVV**：覆盖两类边缘设备；
+4. **NVIDIA CUDA → AMD HIP/ROCm → OpenCL/Vulkan**：GPU 路径按硬件可得性推进。
+
+每一步都先过 `validate()`，再谈吞吐。

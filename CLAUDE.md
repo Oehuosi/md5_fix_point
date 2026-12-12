@@ -77,6 +77,7 @@ md5fp enumerate --k 10 --out runs/r.jsonl --checkpoint runs/cp.json
 md5fp enumerate --k 10 --resume --run-dir runs/E-0006-<时间戳>
 md5fp orbit --seed <32位hex> --max-steps 100000 --prefix-steps 100000
 md5fp walk --start 0 --end 100000000 --target-k 8 --status status.json --results results.jsonl
+md5fp bench --backend all --trials 1000000 --batch-size 4096
 md5fp backends
 ```
 
@@ -107,6 +108,7 @@ src/md5fp/
 ├── checkpoint.py      # 原子写 JSON 检查点
 ├── results.py         # JSONL 追加写入
 ├── manifest.py        # 运行清单：版本/平台/git/参数，原子写入
+├── bench.py           # P-0005：多后端正确性对拍与吞吐基准
 ├── walk.py            # 单核有序遍历（单文件、仅标准库，可独立部署）
 └── cli.py             # argparse 入口
 ```
@@ -121,6 +123,16 @@ src/md5fp/
 6. **负面结果进文档**：不写进 `docs/EXPERIMENTS.md` 的结论等于没做。
 
 `core.f()` 默认使用 `get_backend()`；测试与高吞吐路径可显式传入 backend。
+
+多后端设计见 `docs/BACKENDS.md`。要点：
+
+- 新后端继承 `Backend`，**只需实现 `digest_hex`**；可选覆写
+  `digest_hex_many` / `score_many` 获得批量收益；
+- 必须设置 `name`/`description`/`device`/`priority`/`supports_batch`，
+  并保证 `validate()` 与标准库逐字节一致；
+- `auto` 按 `priority` 降序、名字升序确定性选择；
+- `walk.py` 默认使用内置 hashlib（单文件零依赖）；只有显式 `--backend`
+  或 `--backend-module` 时才加载外部实现。
 
 ## 实验产物管理（三级模型）
 

@@ -130,14 +130,26 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
            --status status.json --results results.jsonl
 ```
 
+## 多后端框架
+
+搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现是纯 Python（hashlib），
+后续按同一接口接入 C/C++/Rust 标量、CPU 向量指令（AVX2 / NEON / RVV）与 GPU
+（NVIDIA CUDA、AMD HIP/ROCm、OpenCL）。`md5fp bench` 提供 P-0005 的
+正确性对拍与吞吐基准。详见 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
+
+```bash
+md5fp backends                                  # 查看可用后端与能力
+md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
+```
+
 ## 目录
 
 ```
-docs/            理论、既有工作、实验日志、路线图、MD5 介绍、遍历接口
+docs/            理论、既有工作、实验日志、路线图、MD5 介绍、遍历接口、多后端设计
 experiments/     可复现实验的定义
 artifacts/       小型关键产物（进版本库）
 runs/            原始运行产物（不进版本库）
-src/md5fp/       核心库（core / backends / search / checkpoint / results / manifest / walk / cli）
+src/md5fp/       核心库（core / backends / search / checkpoint / results / manifest / walk / bench / cli）
 tests/           单元测试（零依赖，unittest 即可运行）
 ```
 
