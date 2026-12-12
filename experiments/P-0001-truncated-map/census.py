@@ -176,28 +176,42 @@ def _summarize(vals: list[float], observed: float) -> dict:
     }
 
 
-def random_control(d: int, trials: int, seed: int, md5_stats: dict) -> dict:
+def random_control(
+    d: int,
+    trials: int,
+    seed: int,
+    md5_stats: dict | None = None,
+    start: int = 0,
+) -> dict:
     """与同样大小的均匀随机映射做集合对照。
 
-    对每个随机映射统计 cyclic_nodes 与 mean_rho，给出 MD5 截断映射
-    在这些分布中的百分位。
+    第 ``t`` 个随机映射使用 ``random.Random(seed + t)``，``t`` 为**全局**
+    试验编号。因此可以按 ``[start, start+trials)`` 分片并行运行，合并后
+    与顺序运行完全等价。
+
+    ``md5_stats`` 为 ``None`` 时（分片模式）只返回原始值，不做百分位汇总。
     """
     n = 16 ** d
     bits = 4 * d
     cyc_vals: list[float] = []
     rho_vals: list[float] = []
-    for t in range(trials):
+    for t in range(start, start + trials):
         rng = random.Random(seed + t)
         succ = array(_typecode(), (rng.getrandbits(bits) for _ in range(n)))
         stats, _ = analyse(succ, n)
         cyc_vals.append(stats["cyclic_nodes"])
         rho_vals.append(stats["mean_rho"])
-    return {
+    result: dict = {
         "trials": trials,
+        "start": start,
         "seed": seed,
-        "cyclic_nodes": _summarize(cyc_vals, md5_stats["cyclic_nodes"]),
-        "mean_rho": _summarize(rho_vals, md5_stats["mean_rho"]),
+        "cyclic_nodes_values": cyc_vals,
+        "mean_rho_values": rho_vals,
     }
+    if md5_stats is not None:
+        result["cyclic_nodes"] = _summarize(cyc_vals, md5_stats["cyclic_nodes"])
+        result["mean_rho"] = _summarize(rho_vals, md5_stats["mean_rho"])
+    return result
 
 
 def _write_manifest(run_dir: Path, params: dict) -> None:
@@ -225,6 +239,17 @@ def main(argv: list[str] | None = None) -> int:
         help="均匀随机映射对照的样本数（0=不做；建议 d=5 用 100、d=6 用 20）",
     )
     parser.add_argument("--random-seed", type=int, default=0, help="随机对照的基准种子")
+    parser.add_argument(
+        "--random-only",
+        action="store_true",
+        help="只跑随机对照（分片模式），不做 MD5 census；配合 --random-start 并行",
+    )
+    parser.add_argument(
+        "--random-start",
+        type=int,
+        default=0,
+        help="分片模式下的全局试验起始编号（第 t 个映射用 Random(seed+t)）",
+    )
     parser.add_argument("--run-dir", type=Path, default=None, help="实验产物目录")
     parser.add_argument("--out", type=Path, default=None, help="结果 JSONL 路径")
     args = parser.parse_args(argv)
@@ -241,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         "pad_to": args.pad_to,
         "random_trials": args.random_trials,
         "random_seed": args.random_seed,
+        "random_start": args.random_start,
+        "random_only": args.random_only,
     }
 
     out = args.out
@@ -249,6 +276,29 @@ def main(argv: list[str] | None = None) -> int:
         _write_manifest(args.run_dir, params)
         if out is None:
             out = args.run_dir / "results.jsonl"
+
+    if args.random_only:
+        if args.random_trials <= 0:
+            parser.error("--random-only 需要 --random-trials > 0")
+        print(
+            f"只跑随机对照：d={args.d} trials={args.random_trials} "
+            f"start={args.random_start} seed={args.random_seed}",
+            file=sys.stderr,
+        )
+        record = {
+            "schema": 1,
+            "kind": "random_control_shard",
+            **params,
+            "random_control": random_control(
+                args.d, args.random_trials, args.random_seed, None, args.random_start
+            ),
+        }
+        if out is not None:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        print(json.dumps(record, ensure_ascii=False, indent=2))
+        return 0
 
     print(f"构建 {n} 个节点的后继数组（d={args.d}, {args.variant}）...", file=sys.stderr)
     succ, build_seconds = build_successor(args.d, args.variant, args.pad_to)
@@ -269,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.random_trials > 0:
         print(f"随机映射对照（{args.random_trials} 次）...", file=sys.stderr)
         record["random_control"] = random_control(
-            args.d, args.random_trials, args.random_seed, stats
+            args.d, args.random_trials, args.random_seed, stats, args.random_start
         )
 
     if out is not None:
