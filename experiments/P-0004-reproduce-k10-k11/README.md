@@ -28,32 +28,33 @@
 ### 阶段二：完整搜索（待做，已可在开发机执行）
 
 原生 `native_rust` AVX-512 单核实测约 13 M/s；8 worker pool 实测聚合约
-**91 M/s**（每 worker 按时间 flush）。期望次数为 $16^k$，中位数约为期望的
-0.69 倍：
+**91 M/s**；OpenCL/Rusticl（Radeon 780M）完整搜索约 **1.0 G/s**。
+期望次数为 $16^k$，中位数约为期望的 0.69 倍：
 
-| 目标 | 期望次数 | 单核期望 | 8 worker 期望 | 8 worker 中位数 |
-|---|---:|---:|---:|---:|
-| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 2.3 小时 |
-| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 1.6 天 |
-| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 24.8 天 |
+| 目标 | 期望次数 | 单核期望 | 8 worker 期望 | GPU 期望 | GPU 中位数 |
+|---|---:|---:|---:|---:|---:|
+| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 18 分钟 | 13 分钟 |
+| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 4.9 小时 | 3.4 小时 |
+| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 3.3 天 | 2.3 天 |
+| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 52 天 | 36 天 |
 
-建议先跑 $k=10$ 验证"搜索 → 落盘 → 合并 → 续跑"链路，再跑 $k=11$。
-单机 8 worker 示例（每个 `--worker` 是一个 `md5fp walk` 进程）：
+建议先用 GPU 跑 $k=10$ 验证"搜索 → 落盘 → 续跑"链路，再跑 $k=11$：
 
 ```bash
 RUN=runs/P-0004-k10-$(date -u +%Y%m%dT%H%M%SZ)
-md5fp pool --start 0 --end 1099511627776 --target-k 10 \
-  --worker native_rust --worker native_rust --worker native_rust --worker native_rust \
-  --worker native_rust --worker native_rust --worker native_rust --worker native_rust \
-  --run-dir "$RUN"
+md5fp enumerate --k 10 --backend opencl --run-dir "$RUN"
+
+# 中断后
+md5fp enumerate --k 10 --backend opencl --resume --run-dir "$RUN"
 ```
 
-中断后 `md5fp pool --resume --run-dir "$RUN"`。
+`enumerate` 在首次命中时停止。若想在固定区间上做可复现的完整统计，可加
+`--max-trials`；或用 `pool --stop-on-hit` 组合 GPU 与 CPU worker：
 
-注意：`pool` 目前不会在某个 worker 首次命中后提前终止其他 worker；若要及时
-停止，可先给 `pool` 增加 `--stop-on-hit` 透传（见 `docs/TODO.md`），或改用
-单进程 `walk --stop-on-hit`。固定区间跑完也能得到可复现的完整统计，只是可能
-在命中后继续消耗剩余区间。
+```bash
+md5fp pool --start 0 --end 1099511627776 --target-k 10 --stop-on-hit \
+  --worker opencl:90 --worker native_rust:1 --run-dir runs/P-0004-k10-pool
+```
 
 ## 阶段一实测结果（2026-12-11）
 

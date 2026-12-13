@@ -2,13 +2,14 @@
   "schema": 1,
   "experiment": "P-0005",
   "generated_at": "2026-12-13",
-  "hardware": "AMD Ryzen 7 7840H, 8 physical cores / 16 threads, 60 GiB",
+  "hardware": "AMD Ryzen 7 7840H, 8 physical cores / 16 threads, 60 GiB; AMD Radeon 780M iGPU (Rusticl)",
   "toolchain": {
     "cc": "gcc 13.3.0",
     "cxx": "g++ 13.3.0",
-    "rustc": "1.100.0"
+    "rustc": "1.100.0",
+    "opencl": "Mesa Rusticl 25.2.8, OpenCL 3.0"
   },
-  "method": "md5fp bench，固定 1024 个 32 字节输入，2,000,000 次；batch_size=4096",
+  "method": "md5fp bench，固定 1024 个 32 字节输入；digest 路径 2,000,000 次，batch_size=4096；index 路径 --index-trials 500,000,000",
   "results": [
     {
       "backend": "native_c",
@@ -41,9 +42,26 @@
       "correct": true,
       "single_mhps": 3.126,
       "batch_mhps": 3.157
+    },
+    {
+      "backend": "opencl",
+      "device": "gpu",
+      "supports_batch": false,
+      "supports_index_scores": true,
+      "supports_index_scores_compact": true,
+      "correct": true,
+      "single_mhps": 2.911,
+      "batch_mhps": 2.962,
+      "index": {
+        "trials": 500000000,
+        "counter_mhps": 1093.003,
+        "splitmix_mhps": 1468.358,
+        "compact_counter_mhps": 938.93,
+        "compact_splitmix_mhps": 939.487
+      }
     }
   ],
-  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层已批量化并把 index_scores 下沉到原生。",
+  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层已批量化并把 index_scores 下沉到原生。OpenCL 的 digest_hex/digest_hex_many 仍委托 hashlib（因此单条/批量数字是 CPU 参考值）；GPU 热路径看 index 字段。",
   "search": {
     "enumerate_splitmix": {
       "trials": 100000000,
@@ -51,7 +69,8 @@
       "mhps": {
         "python": 0.88,
         "native_c": 11.59,
-        "native_rust": 13.0
+        "native_rust": 13.0,
+        "opencl": 853.0
       }
     },
     "enumerate_counter": {
@@ -60,19 +79,42 @@
       "mhps": {
         "python": 1.95,
         "native_c": 11.56,
-        "native_rust": 12.99
+        "native_rust": 12.99,
+        "opencl": 968.2
       }
     },
     "walk_counter": {
-      "trials": 100000000,
+      "trials": 2000000000,
       "mode": "counter",
       "mhps": {
         "python": 1.91,
         "native_c": 11.66,
-        "native_rust": 13.07
+        "native_rust": 13.07,
+        "opencl": 1013.7
       }
     },
-    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；裸 index_scores 最高 13.58 M/s（Rust AVX-512）。批处理路径已改为整批 bookkeeping（C 层 max/index，仅在命中时扫描逐项），完整搜索与裸评分基本同速（native_rust 约 13 M/s，python counter 约 1.9 M/s）。walk 数字关闭了状态 flush 以测纯吞吐。优先级：native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 在 Radeon 780M 上完整 walk 约 1.01 G/s、enumerate 约 0.85 G/s；GPU 满载时 radeontop busy 约 80%，sclk 2.7 GHz。批处理路径整批 bookkeeping，GPU 用 index_scores_compact 避免搬回整批分数。优先级：opencl(40) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+  },
+  "opencl": {
+    "device": "AMD Radeon 780M Graphics (radeonsi, phoenix; Rusticl, OpenCL 3.0)",
+    "priority": 40,
+    "preferred_batch_size": 2097152,
+    "unroll": 4,
+    "local_size": 64,
+    "index_scores": {
+      "counter_mhps": 1093.0,
+      "splitmix_mhps": 1468.4
+    },
+    "index_scores_compact": {
+      "counter_mhps": 938.9,
+      "splitmix_mhps": 939.5
+    },
+    "full_search": {
+      "walk_counter_mhps": 1013.7,
+      "enumerate_splitmix_mhps": 853.0
+    },
+    "monitoring": "radeontop: gpu 80-86%, sclk 2.7 GHz; CPU 进程约 16-26%",
+    "note": "index_scores 返回 bytes；compact 变体在 GPU 端先归约批内最大值，只有命中才回传整批分数。2 MiB 批次最佳；UNROLL=4 最佳。"
   },
   "pool": {
     "workers": 8,

@@ -133,9 +133,9 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 ## 多后端框架
 
 搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）、
-C/C++/Rust 标量后端，以及 x86 AVX2 / AVX-512 索引评分；开发机 AMD Radeon
-780M 的 OpenCL（Rusticl）后端开发中，Vulkan compute 排在其后。后续按同一接口
-接入 ARM NEON/SVE、RISC-V RVV 与 NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI。
+C/C++/Rust 标量后端、x86 AVX2 / AVX-512 索引评分，以及开发机 AMD Radeon
+780M 的 OpenCL（Rusticl）后端；Vulkan compute 排在其后。后续按同一接口接入
+ARM NEON/SVE、RISC-V RVV 与 NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI。
 `md5fp bench` 提供 P-0005 的正确性对拍与吞吐基准。详见
 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
 
@@ -143,16 +143,22 @@ C/C++/Rust 标量后端，以及 x86 AVX2 / AVX-512 索引评分；开发机 AMD
 python native/build.py                          # 可选：构建 C/C++/Rust 原生后端
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
+md5fp bench --backend opencl --index-trials 500000000   # GPU 热路径
 md5fp pool --start 0 --end 100000000 --target-k 8 \
-           --worker cpu:3 --worker gpu:1 --stop-on-hit \
+           --worker opencl:90 --worker native_rust:1 --stop-on-hit \
            --run-dir runs/pool-demo                        # 进程级多后端分片
 ```
 
 原生后端通过共享库 + ctypes 接入，包含标量、8 路 multi-buffer、x86 AVX2 与
 AVX-512 实现，运行时按 CPU 特性选择。搜索层支持批量并把 splitmix/counter 的
 "生成→摘要→比较"下沉到原生（`index_scores`），批内 bookkeeping 也整批完成：
-裸评分可达 **13.58 M/s**（Rust AVX-512），完整 `enumerate`/`walk` 约
+CPU 裸评分可达 **13.58 M/s**（Rust AVX-512），完整 `enumerate`/`walk` 约
 **13 M/s**，相对 `python` 后端约 **14×**。
+
+OpenCL 后端用 ctypes 加载系统 `libOpenCL`，内核完成候选生成、MD5 与前缀比较，
+并用 `index_scores_compact` 在 GPU 端归约批内最大值。Radeon 780M 上完整
+`walk` 约 **1.01 G/s**、`enumerate` 约 **0.85–0.97 G/s**，相对 8 核 CPU
+聚合约 10×；满载时 GPU busy 约 80–86%，`sclk` 2.7 GHz。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 
