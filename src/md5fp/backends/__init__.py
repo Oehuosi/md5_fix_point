@@ -101,4 +101,15 @@ def _register_native_backends() -> None:
             _REGISTRY[backend_cls.name] = backend_cls
 
 
+def _register_opencl_backend() -> None:
+    """若 OpenCL 运行时与设备可用，注册 ``opencl`` 后端。"""
+    try:
+        from .opencl import OpenCLBackend
+    except Exception:  # pragma: no cover - 导入失败时静默跳过
+        return
+    if OpenCLBackend.is_available():
+        _REGISTRY[OpenCLBackend.name] = OpenCLBackend
+
+
 _register_native_backends()
+_register_opencl_backend()

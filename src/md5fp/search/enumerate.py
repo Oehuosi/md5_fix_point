@@ -174,11 +174,31 @@ def run_enumerate(
 
     batch_size = config.batch_size
     if batch_size <= 0:
-        batch_size = 4096 if getattr(backend, "supports_batch", False) else 1
+        preferred = getattr(backend, "preferred_batch_size", None)
+        if preferred:
+            batch_size = int(preferred)
+        elif getattr(backend, "supports_batch", False) or getattr(
+            backend, "supports_index_scores", False
+        ):
+            batch_size = 4096
+        else:
+            batch_size = 1
+
+    # 大批次（GPU）下，默认 10 万次的检查点会变成每个批次都 fsync；
+    # 把有效间隔放大到 64 个批次，崩溃最多损失约 64M 次尝试。
+    effective_checkpoint_every = checkpoint_every
+    if checkpoint_every and batch_size > checkpoint_every:
+        effective_checkpoint_every = batch_size * 64
 
     index_scores = getattr(backend, "index_scores", None)
     use_index_scores = bool(
         getattr(backend, "supports_index_scores", False) and index_scores is not None
+    )
+    compact_index_scores = (
+        getattr(backend, "index_scores_compact", None)
+        if use_index_scores
+        and getattr(backend, "supports_index_scores_compact", False)
+        else None
     )
 
     if batch_size > 1:
@@ -187,18 +207,24 @@ def run_enumerate(
             base = index
             texts = None
             scores = None
-            if use_index_scores:
+            batch_best = None
+            if compact_index_scores is not None:
+                batch_best, scores = compact_index_scores(
+                    base, size, config.mode, config.seed, target_k
+                )
+            elif use_index_scores:
                 scores = index_scores(base, size, config.mode, config.seed)
 
-            if scores is None or len(scores) != size:
+            if batch_best is None and (scores is None or len(scores) != size):
                 texts = [make_text(base + offset) for offset in range(size)]
                 scores = backend.score_many(texts, target_k)
-            if len(scores) != size:
+            if batch_best is None and len(scores) != size:
                 raise RuntimeError(
                     f"后端 {backend.name} 返回 {len(scores)} 个分数，期望 {size}"
                 )
 
-            batch_best = max(scores)
+            if batch_best is None:
+                batch_best = max(scores)
             if batch_best >= target_k:
                 hit_offset = next(
                     offset for offset in range(size) if scores[offset] >= target_k
@@ -242,6 +268,9 @@ def run_enumerate(
                 break
 
             if batch_best > best_score:
+                if scores is None:
+                    # compact 路径只回传了最大值；best 提升不频繁，按需取整批。
+                    scores = index_scores(base, size, config.mode, config.seed)
                 best_score = batch_best
                 best_offset = scores.index(batch_best)
                 text = (
@@ -259,9 +288,9 @@ def run_enumerate(
 
             if (
                 checkpoint is not None
-                and checkpoint_every
-                and previous_run_trials // checkpoint_every
-                != run_trials // checkpoint_every
+                and effective_checkpoint_every
+                and previous_run_trials // effective_checkpoint_every
+                != run_trials // effective_checkpoint_every
             ):
                 state = {
                     "kind": "enumerate",
@@ -313,7 +342,7 @@ def run_enumerate(
             if (
                 checkpoint is not None
                 and checkpoint_every
-                and run_trials % checkpoint_every == 0
+                and run_trials % effective_checkpoint_every == 0
             ):
                 state = {
                     "kind": "enumerate",

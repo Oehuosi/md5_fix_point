@@ -57,17 +57,42 @@ def _measure_batch(digest_many, inputs: Sequence[bytes], trials: int, batch_size
     return time.perf_counter() - started
 
 
+def _measure_index(
+    backend,
+    mode: str,
+    trials: int,
+    *,
+    compact: bool,
+    chunk: int = 1 << 20,
+) -> float:
+    started = time.perf_counter()
+    done = 0
+    while done < trials:
+        size = min(chunk, trials - done)
+        if compact:
+            backend.index_scores_compact(done, size, mode, 0, 32)
+        else:
+            backend.index_scores(done, size, mode, 0)
+        done += size
+    return time.perf_counter() - started
+
+
 def benchmark_backend(
     backend,
     *,
     trials: int = DEFAULT_TRIALS,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    index_trials: Optional[int] = None,
 ) -> dict:
     """测量单个后端，返回一条可落盘的记录。"""
     if trials <= 0:
         raise ValueError("trials 必须为正")
     if batch_size <= 0:
         raise ValueError("batch_size 必须为正")
+    if index_trials is None:
+        index_trials = trials
+    if index_trials <= 0:
+        raise ValueError("index_trials 必须为正")
 
     inputs = _sample_inputs()
     correct = backend.validate(inputs)
@@ -75,13 +100,42 @@ def benchmark_backend(
     single_seconds = _measure_single(backend.digest_hex, inputs, trials)
     batch_seconds = _measure_batch(backend.digest_hex_many, inputs, trials, batch_size)
 
-    return {
+    index = None
+    if getattr(backend, "supports_index_scores", False):
+        counter_seconds = _measure_index(
+            backend, "counter", index_trials, compact=False
+        )
+        splitmix_seconds = _measure_index(
+            backend, "splitmix", index_trials, compact=False
+        )
+        index = {
+            "trials": index_trials,
+            "counter_mhps": round(index_trials / counter_seconds / 1e6, 3),
+            "splitmix_mhps": round(index_trials / splitmix_seconds / 1e6, 3),
+        }
+        if getattr(backend, "supports_index_scores_compact", False):
+            compact_counter_seconds = _measure_index(
+                backend, "counter", index_trials, compact=True
+            )
+            compact_splitmix_seconds = _measure_index(
+                backend, "splitmix", index_trials, compact=True
+            )
+            index["compact_counter_mhps"] = round(
+                index_trials / compact_counter_seconds / 1e6, 3
+            )
+            index["compact_splitmix_mhps"] = round(
+                index_trials / compact_splitmix_seconds / 1e6, 3
+            )
+
+    record = {
         "schema": 1,
         "kind": "backend_bench",
         "backend": backend.name,
         "device": backend.device,
         "description": backend.description,
         "supports_batch": backend.supports_batch,
+        "supports_index_scores": backend.supports_index_scores,
+        "supports_index_scores_compact": backend.supports_index_scores_compact,
         "correct": correct,
         "trials": trials,
         "batch_size": batch_size,
@@ -93,6 +147,9 @@ def benchmark_backend(
         "single_mhps": round(trials / single_seconds / 1e6, 3),
         "batch_mhps": round(trials / batch_seconds / 1e6, 3),
     }
+    if index is not None:
+        record["index"] = index
+    return record
 
 
 def run_bench(
@@ -100,10 +157,16 @@ def run_bench(
     *,
     trials: int = DEFAULT_TRIALS,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    index_trials: Optional[int] = None,
 ) -> list[dict]:
     """对一组后端跑基准；``names`` 为空时跑所有可用后端。"""
     selected = list(names) if names is not None else available_backends()
     return [
-        benchmark_backend(get_backend(name), trials=trials, batch_size=batch_size)
+        benchmark_backend(
+            get_backend(name),
+            trials=trials,
+            batch_size=batch_size,
+            index_trials=index_trials,
+        )
         for name in selected
     ]

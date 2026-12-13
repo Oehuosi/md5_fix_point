@@ -161,6 +161,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench = sub.add_parser("bench", help="多后端吞吐基准（P-0005）")
     p_bench.add_argument("--backend", default="all", help="all 或后端名")
     p_bench.add_argument("--trials", type=int, default=DEFAULT_TRIALS)
+    p_bench.add_argument(
+        "--index-trials",
+        type=int,
+        default=None,
+        help="index_scores 的尝试次数；缺省与 --trials 相同",
+    )
     p_bench.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     p_bench.add_argument("--run-dir", type=str, default=None)
     p_bench.add_argument("--out", type=str, default=None)
@@ -359,7 +365,12 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             )
 
     names = available_backends() if args.backend == "all" else [args.backend]
-    records = run_bench(names, trials=args.trials, batch_size=args.batch_size)
+    records = run_bench(
+        names,
+        trials=args.trials,
+        batch_size=args.batch_size,
+        index_trials=args.index_trials,
+    )
 
     if out_path is not None:
         with ResultWriter(out_path) as writer:
