@@ -124,6 +124,16 @@ class NativeBackend(Backend):
             self._index_scores_function = index_scores
             self.supports_index_scores = True
 
+        self.has_avx2 = False
+        try:
+            has_avx2 = library.md5fp_has_avx2
+        except AttributeError:
+            pass
+        else:
+            has_avx2.argtypes = []
+            has_avx2.restype = ctypes.c_int
+            self.has_avx2 = bool(has_avx2())
+
         # 单线程搜索路径复用同一缓冲区；不要跨线程共享同一个实例。
         self._out = ctypes.create_string_buffer(33)
 
@@ -177,6 +187,11 @@ class NativeBackend(Backend):
         out = (ctypes.c_ubyte * count)()
         self._index_scores_function(hi, lo, seed & _MASK64, mode_id, count, out)
         return list(out)
+
+    def info(self) -> dict:
+        payload = super().info()
+        payload["has_avx2"] = self.has_avx2
+        return payload
 
     @classmethod
     def is_available(cls) -> bool:
