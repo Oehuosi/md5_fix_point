@@ -776,7 +776,7 @@ class OpenCLBackend(Backend):
     supports_index_scores = True
     supports_index_scores_compact = True
     preferred_batch_size = 1 << 24
-    prefetch_batches = 4
+    prefetch_batches = 16
 
     @classmethod
     def is_available(cls) -> bool:

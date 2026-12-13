@@ -27,7 +27,7 @@
 #define MD5FP_VULKAN_UNROLL 8u
 #endif
 #define MAX_ERROR 512
-#define MAX_SLOTS 4
+#define MAX_SLOTS 8
 
 typedef struct {
     int initialized;
