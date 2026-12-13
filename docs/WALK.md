@@ -160,8 +160,8 @@ running ──(到达 end)──────────▶ completed (reason=en
 | 内置 `python` | 1.91 M trials/s |
 | `native_rust`（AVX-512） | 13.07 M trials/s |
 | `native_c`（AVX-512） | 11.66 M trials/s |
-| `opencl`（Rusticl / 780M，4 批预取） | **3821 M trials/s** |
-| `vulkan`（RADV / 780M，4 批预取） | 2464 M trials/s |
+| `opencl`（Rusticl / 780M，16 批预取） | **4030 M trials/s** |
+| `vulkan`（RADV / 780M，8 批预取） | 2569 M trials/s |
 
 状态默认每 5 秒按时间落盘（`--flush-every 0 --flush-seconds 5`）；
 `--stop-on-hit` 或进程退出时总会写最终状态。单进程不启用多线程或多进程，

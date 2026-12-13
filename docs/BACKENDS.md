@@ -279,11 +279,11 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 |---|---:|---:|
 | 裸 `index_scores`（16 MiB 批次，含整批回传） | 489 M/s | 451 M/s |
 | `index_scores_compact`（16 MiB 批次） | 2531 M/s | 2791 M/s |
-| `index_scores_compact_many`（4 批预取） | 3931 M/s | — |
-| 完整 `walk` / `enumerate` | 3821 M/s | 3057–3558 M/s |
+| `index_scores_compact_many`（16 批预取） | 4134 M/s | — |
+| 完整 `walk` / `enumerate` | 4030 M/s | 2932–3756 M/s |
 
-监控（`radeontop`）：完整搜索时 GPU busy 约 85–90%，`sclk` 2.7 GHz，
-主机进程 CPU 约 10%。`UNROLL=4`、16 MiB 批次、4 批预取是当前最优组合。
+监控（`radeontop`）：完整搜索时 GPU busy 约 90–96%，`sclk` 2.7 GHz，
+主机进程 CPU 约 10%。`UNROLL=4`、16 MiB 批次、16 批预取是当前最优组合。
 
 归约优化：score 内核在写分数后做 workgroup 内归约，每个 group 写 1 个
 uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此前直接
@@ -308,8 +308,8 @@ uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此�
 | 指标 | counter | splitmix |
 |---|---:|---:|
 | `index_scores_compact` | 2066 M/s | 2127 M/s |
-| `index_scores_compact_many`（4 批预取） | 2615 M/s | — |
-| 完整 `walk` / `enumerate` | 2464 M/s | 2146–2343 M/s |
+| `index_scores_compact_many`（16 批预取） | 2645 M/s | — |
+| 完整 `walk` / `enumerate` | 2569 M/s | 2193–2378 M/s |
 
 监控：GPU busy 约 74–98%（波动），主机 CPU 约 15%。预取后 Vulkan 约为
 OpenCL 的 **65–70%**；同一台机器上 OpenCL 仍是首选，Vulkan 作为跨厂商兜底。
@@ -318,7 +318,8 @@ OpenCL 的 **65–70%**；同一台机器上 OpenCL 仍是首选，Vulkan 作为
 ### 7.4 CPU+GPU 并行（负面结果）
 
 用 `md5fp pool` 让 1 个 OpenCL worker 与若干 `native_rust` worker 同时跑
-$10^{11}$ 次尝试，总吞吐（trials / wall time）：
+$10^{11}$ 次尝试，总吞吐（trials / wall time）。下表在预取深度 4 时测得
+（之后 OpenCL 预取改为 16，GPU-only 约 4030 M/s；结论不变）：
 
 | 配置 | 总吞吐 |
 |---|---:|

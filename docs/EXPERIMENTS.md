@@ -152,10 +152,10 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 
 | 目标 | 期望次数 | 单核期望 | 8 worker 期望 | GPU 期望 | GPU 中位数 |
 |---|---:|---:|---:|---:|---:|
-| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 5 分钟 | 3.3 分钟 |
-| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 1.3 小时 | 53 分钟 |
-| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 21 小时 | 14 小时 |
-| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 14 天 | 9.5 天 |
+| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 4.6 分钟 | 3.2 分钟 |
+| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 1.2 小时 | 51 分钟 |
+| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 19.5 小时 | 13.5 小时 |
+| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 13 天 | 9 天 |
 
 建议先跑 $k=10$ 验证链路，再跑 $k=11$；命令见实验目录。搜索优先用
 OpenCL（约 3.0 G/s）；Vulkan 当前约 2.15 G/s，作为跨厂商兜底与对比路径。
@@ -169,19 +169,19 @@ OpenCL（约 3.0 G/s）；Vulkan 当前约 2.15 G/s，作为跨厂商兜底与�
 
 | 入口 | 模式 | python | native_c | native_rust | opencl | vulkan |
 |---|---|---:|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3558 M/s** | 2343 M/s |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **3057 M/s** | 2146 M/s |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3821 M/s** | 2464 M/s |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3756 M/s** | 2378 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2932 M/s** | 2193 M/s |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **4030 M/s** | 2569 M/s |
 
 CPU 裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 →
 AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
 AVX2 12.61 → AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与裸评分
 基本同速。
 
-OpenCL（Rusticl / 780M）：4 批预取后 `index_scores_compact_many` 约 3931
-M/s；完整 `walk` 3821 M/s、`enumerate` 3057–3558 M/s，GPU busy 85–90%，
-主机 CPU 约 10%。Vulkan（RADV / 780M）：4 批预取后约 2615 M/s；完整
-`walk` 2464 M/s、`enumerate` 2146–2343 M/s。
+OpenCL（Rusticl / 780M）：16 批预取后 `index_scores_compact_many` 约 4134
+M/s；完整 `walk` 4030 M/s、`enumerate` 2932–3756 M/s，GPU busy 90–96%，
+主机 CPU 约 7–10%。Vulkan（RADV / 780M）：16 批预取后约 2645 M/s；完整
+`walk` 2569 M/s、`enumerate` 2193–2378 M/s。
 
 CPU+GPU 并行（同一 APU，负面结果）：GPU-only 3817 M/s；+1/2/4/7 个 CPU
 worker 为 3801/3189/2718/3247 M/s。CPU 与 GPU 争功耗/频率，总吞吐不升反降。

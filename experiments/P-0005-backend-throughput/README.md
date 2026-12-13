@@ -37,16 +37,16 @@ gcc 13.3.0；rustc 1.100.0。完整数据见 `artifacts/backends.json`。
 
 | 入口 | 模式 | python | native_c | native_rust | opencl | vulkan |
 |---|---|---:|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3558 M/s** | 2343 M/s |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **3057 M/s** | 2146 M/s |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3821 M/s** | 2464 M/s |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3756 M/s** | 2378 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2932 M/s** | 2193 M/s |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **4030 M/s** | 2569 M/s |
 
 CPU 裸 `index_scores`（splitmix，10M）：C scalar 5.57 → multi-buffer 8.05 →
 AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
 AVX2 12.61 → AVX-512 13.58 M/s。
 
-OpenCL 4 批预取：`compact_many` 约 3931 M/s，完整 `walk` 3821 M/s；
-Vulkan 4 批预取：约 2615 M/s，完整 `walk` 2464 M/s。
+OpenCL 16 批预取：`compact_many` 约 4134 M/s，完整 `walk` 4030 M/s；
+Vulkan 16 批预取：约 2645 M/s，完整 `walk` 2569 M/s。
 `digest_hex` 仍委托
 hashlib，故 `md5fp bench` 的单条/批量字段是 CPU 参考值，GPU 热路径看
 `index` 字段（`--index-trials`）。
