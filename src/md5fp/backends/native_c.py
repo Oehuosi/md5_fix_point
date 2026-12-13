@@ -1,4 +1,4 @@
-"""C 标量后端（共享库 + ctypes）。"""
+"""C 后端（标量 + 8 路 multi-buffer + AVX2，共享库 + ctypes）。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ __all__ = ["NativeCBackend"]
 
 class NativeCBackend(NativeBackend):
     name = "native_c"
-    description = "C99 标量实现（libmd5fp_c，共享库 + ctypes）"
+    description = "C99 标量 + 8 路 multi-buffer + AVX2（libmd5fp_c）"
     device = "cpu"
-    priority = 10
+    priority = 30
     supports_batch = True
     library_stem = "md5fp_c"

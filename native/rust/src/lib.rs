@@ -208,6 +208,175 @@ fn to_hex_128(value: u128, out: &mut [u8; 32]) {
     }
 }
 
+fn candidate_text(hi: u64, lo: u64, seed: u64, mode: u32) -> [u8; 32] {
+    let value = if mode == 1 {
+        let h = hi ^ seed;
+        ((splitmix64(h) as u128) << 64) | splitmix64(lo) as u128
+    } else {
+        ((hi as u128) << 64) | lo as u128
+    };
+    let mut text = [0u8; 32];
+    to_hex_128(value, &mut text);
+    text
+}
+
+fn build_block_words(text: &[u8; 32]) -> [u32; 16] {
+    let mut m = [0u32; 16];
+    for i in 0..8 {
+        m[i] = u32::from_le_bytes([
+            text[i * 4],
+            text[i * 4 + 1],
+            text[i * 4 + 2],
+            text[i * 4 + 3],
+        ]);
+    }
+    m[8] = 0x00000080;
+    m[14] = 256; // 32 字节 = 256 bit
+    m
+}
+
+fn state_to_bytes(a: u32, b: u32, c: u32, d: u32) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&a.to_le_bytes());
+    out[4..8].copy_from_slice(&b.to_le_bytes());
+    out[8..12].copy_from_slice(&c.to_le_bytes());
+    out[12..16].copy_from_slice(&d.to_le_bytes());
+    out
+}
+
+fn index_scores_scalar(
+    start_hi: u64,
+    start_lo: u64,
+    seed: u64,
+    mode: u32,
+    count: usize,
+    out: &mut [u8],
+) {
+    let mut index = ((start_hi as u128) << 64) | start_lo as u128;
+    for i in 0..count {
+        let text = candidate_text((index >> 64) as u64, index as u64, seed, mode);
+        let digest = md5(&text);
+        out[i] = prefix_score(&text, &digest);
+        index = index.wrapping_add(1);
+    }
+}
+
+const MB: usize = 8;
+
+#[inline(always)]
+fn transform_multi(
+    a: &mut [u32; MB],
+    b: &mut [u32; MB],
+    c: &mut [u32; MB],
+    d: &mut [u32; MB],
+    messages: &[[u32; 16]; MB],
+) {
+    let ia = *a;
+    let ib = *b;
+    let ic = *c;
+    let id = *d;
+
+    for step in 0..64 {
+        let t = T[step];
+        let s = S[step];
+        let (g, round) = if step < 16 {
+            (step, 0)
+        } else if step < 32 {
+            ((5 * step + 1) & 15, 1)
+        } else if step < 48 {
+            ((3 * step + 5) & 15, 2)
+        } else {
+            ((7 * step) & 15, 3)
+        };
+
+        for k in 0..MB {
+            unsafe {
+                let mut av = *a.get_unchecked(k);
+                let mut bv = *b.get_unchecked(k);
+                let mut cv = *c.get_unchecked(k);
+                let mut dv = *d.get_unchecked(k);
+
+                let f = match round {
+                    0 => (bv & cv) | (!bv & dv),
+                    1 => (dv & bv) | (!dv & cv),
+                    2 => bv ^ cv ^ dv,
+                    _ => cv ^ (bv | !dv),
+                };
+                let msg = *messages.get_unchecked(k).get_unchecked(g);
+                let tmp = av.wrapping_add(f).wrapping_add(t).wrapping_add(msg);
+                av = dv;
+                dv = cv;
+                cv = bv;
+                bv = bv.wrapping_add(rotl(tmp, s));
+
+                *a.get_unchecked_mut(k) = av;
+                *b.get_unchecked_mut(k) = bv;
+                *c.get_unchecked_mut(k) = cv;
+                *d.get_unchecked_mut(k) = dv;
+            }
+        }
+    }
+
+    for k in 0..MB {
+        unsafe {
+            let av = a.get_unchecked(k).wrapping_add(*ia.get_unchecked(k));
+            let bv = b.get_unchecked(k).wrapping_add(*ib.get_unchecked(k));
+            let cv = c.get_unchecked(k).wrapping_add(*ic.get_unchecked(k));
+            let dv = d.get_unchecked(k).wrapping_add(*id.get_unchecked(k));
+            *a.get_unchecked_mut(k) = av;
+            *b.get_unchecked_mut(k) = bv;
+            *c.get_unchecked_mut(k) = cv;
+            *d.get_unchecked_mut(k) = dv;
+        }
+    }
+}
+
+fn index_scores_multi(
+    start_hi: u64,
+    start_lo: u64,
+    seed: u64,
+    mode: u32,
+    count: usize,
+    out: &mut [u8],
+) {
+    let mut index = ((start_hi as u128) << 64) | start_lo as u128;
+    let mut i = 0;
+    while i + MB <= count {
+        let mut texts = [[0u8; 32]; MB];
+        let mut messages = [[0u32; 16]; MB];
+        let mut a = [0u32; MB];
+        let mut b = [0u32; MB];
+        let mut c = [0u32; MB];
+        let mut d = [0u32; MB];
+        for k in 0..MB {
+            let text = candidate_text((index >> 64) as u64, index as u64, seed, mode);
+            texts[k] = text;
+            messages[k] = build_block_words(&text);
+            a[k] = 0x67452301;
+            b[k] = 0xefcdab89;
+            c[k] = 0x98badcfe;
+            d[k] = 0x10325476;
+            index = index.wrapping_add(1);
+        }
+        transform_multi(&mut a, &mut b, &mut c, &mut d, &messages);
+        for k in 0..MB {
+            let digest = state_to_bytes(a[k], b[k], c[k], d[k]);
+            out[i + k] = prefix_score(&texts[k], &digest);
+        }
+        i += MB;
+    }
+    if i < count {
+        index_scores_scalar(
+            (index >> 64) as u64,
+            index as u64,
+            seed,
+            mode,
+            count - i,
+            &mut out[i..],
+        );
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn md5fp_index_scores_batch(
     start_hi: u64,
@@ -217,20 +386,21 @@ pub unsafe extern "C" fn md5fp_index_scores_batch(
     count: usize,
     out: *mut c_uchar,
 ) {
-    let start = ((start_hi as u128) << 64) | start_lo as u128;
-    let out_slice = std::slice::from_raw_parts_mut(out, count);
-    for i in 0..count {
-        let index = start.wrapping_add(i as u128);
-        let value = if mode == 1 {
-            let hi = ((index >> 64) as u64) ^ seed;
-            let lo = index as u64;
-            ((splitmix64(hi) as u128) << 64) | splitmix64(lo) as u128
-        } else {
-            index
-        };
-        let mut text = [0u8; 32];
-        to_hex_128(value, &mut text);
-        let digest = md5(&text);
-        out_slice[i] = prefix_score(&text, &digest);
+    if count == 0 {
+        return;
     }
+    let out_slice = std::slice::from_raw_parts_mut(out, count);
+    let force_scalar = std::env::var("MD5FP_IMPL")
+        .map(|value| value == "scalar")
+        .unwrap_or(false);
+    if force_scalar || count < MB {
+        index_scores_scalar(start_hi, start_lo, seed, mode, count, out_slice);
+    } else {
+        index_scores_multi(start_hi, start_lo, seed, mode, count, out_slice);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn md5fp_has_avx2() -> i32 {
+    0
 }

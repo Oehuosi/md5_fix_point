@@ -1,4 +1,4 @@
-"""C++ 标量后端（用 C++ 编译器编译同一份 C 核心，C ABI 不变）。"""
+"""C++ 后端（用 C++ 编译器编译同一份 C 核心：multi-buffer + AVX2）。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ __all__ = ["NativeCppBackend"]
 
 class NativeCppBackend(NativeBackend):
     name = "native_cpp"
-    description = "C++ 编译的标量实现（libmd5fp_cpp，与 C 共用核心）"
+    description = "C++ 编译（与 C 共用核心：multi-buffer + AVX2）"
     device = "cpu"
-    priority = 11
+    priority = 20
     supports_batch = True
     library_stem = "md5fp_cpp"
