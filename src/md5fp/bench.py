@@ -63,8 +63,10 @@ def _measure_index(
     trials: int,
     *,
     compact: bool,
-    chunk: int = 1 << 20,
+    chunk: int | None = None,
 ) -> float:
+    if chunk is None:
+        chunk = int(getattr(backend, "preferred_batch_size", None) or (1 << 20))
     started = time.perf_counter()
     done = 0
     while done < trials:
