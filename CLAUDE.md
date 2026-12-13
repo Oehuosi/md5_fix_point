@@ -78,6 +78,7 @@ md5fp enumerate --k 10 --resume --run-dir runs/E-0006-<时间戳>
 md5fp orbit --seed <32位hex> --max-steps 100000 --prefix-steps 100000
 md5fp walk --start 0 --end 100000000 --target-k 8 --status status.json --results results.jsonl
 md5fp bench --backend all --trials 1000000 --batch-size 4096
+md5fp bench --backend opencl --index-trials 500000000
 md5fp pool --start 0 --end 100000000 --target-k 8 --worker cpu:3 --worker gpu:1 --stop-on-hit --run-dir runs/pool
 md5fp backends
 ```
@@ -144,16 +145,24 @@ src/md5fp/
 - 原生标量后端在 `native/`（C/C++/Rust 共享一个 C ABI），用
   `python native/build.py` 构建到 `native/build/`（已忽略，不提交）。
   单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
-- `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（支持批量的后端用
-  4096，否则逐项）；批量与逐项结果完全一致，检查点/状态记录实际 `batch_size`。
-  批内 bookkeeping 整批完成（`max`/`index`，仅在命中时逐项扫描）。
+- `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（优先用后端的
+  `preferred_batch_size`；CPU 原生 4096，OpenCL 2 MiB；否则逐项）；批量与
+  逐项结果完全一致，检查点/状态记录实际 `batch_size`。批内 bookkeeping 整批
+  完成（`max`/`index`，仅在命中时逐项扫描）。
   原生后端实现 `index_scores`：直接对索引区间完成 splitmix/counter 生成 →
-  MD5 → 前缀比较。
+  MD5 → 前缀比较。GPU 后端还可实现 `index_scores_compact`：GPU 端归约批内
+  最大值，未命中时不回传整批分数。
 - 原生实现包含 scalar / 8 路 multi-buffer / x86 AVX2 / AVX-512，运行时按 CPU
   特性选择；`MD5FP_IMPL=scalar|multibuffer|avx2|avx512` 可强制（测试/基准用）。
   裸 `index_scores`（splitmix）约 13.58 M/s（native_rust AVX-512）；完整
-  `enumerate`/`walk` 约 13 M/s，与裸评分基本同速。优先级：`native_rust`(30) >
-  `native_c`(20) > `native_cpp`(15) > `python`(0)。
+  `enumerate`/`walk` 约 13 M/s，与裸评分基本同速。
+- OpenCL 后端（`opencl`）用 ctypes 加载系统 `libOpenCL`，内核完成
+  counter/splitmix → MD5 → 前缀比较；`index_scores` 返回 `bytes`，
+  `UNROLL=4`、2 MiB 批量。Radeon 780M 上完整 `walk` 约 1.01 G/s、
+  `enumerate` 约 0.85–0.97 G/s。`digest_hex` 仍委托 hashlib，GPU 热路径用
+  `md5fp bench --index-trials` 测。
+  优先级：`opencl`(40) > `native_rust`(30) > `native_c`(20) >
+  `native_cpp`(15) > `python`(0)。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
   `md5fp pool` 已实现进程级协调：按权重切区间、并发运行 walk 子进程、
@@ -161,8 +170,8 @@ src/md5fp/
   合并状态记为 `completed` / `hit`，`coverage` 保留实际进度。pool 默认给
   worker 传 `--flush-every 0 --flush-seconds 5`；8 个 `native_rust` worker
   聚合实测约 91 M/s（每 10 万次 flush 会降到 56–60 M/s）。
-- 当前开发机（AMD Radeon 780M）的 GPU 路线：先做 OpenCL / Rusticl，
-  随后按要求补 Vulkan compute；ARM/RISC-V 向量后端等硬件就绪后再做。
+- 当前开发机（AMD Radeon 780M）的 GPU 路线：OpenCL / Rusticl 已完成；
+  下一步按要求补 Vulkan compute；ARM/RISC-V 向量后端等硬件就绪后再做。
 - 未完成的设计、阶段计划与开放问题记录在 `docs/TODO.md`；完成一项就更新状态。
 - `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
   后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。

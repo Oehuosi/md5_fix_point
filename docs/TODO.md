@@ -23,7 +23,7 @@
 | 项 | 状态 | 说明 |
 |---|---|---|
 | `Backend` 契约（`digest_hex` / 批量 / `validate` / `info` / 能力声明） | ✅ | Phase 0–2 基础 |
-| `md5fp bench`（P-0005 框架：正确性 + 单条/批量吞吐） | ✅ | 只有 Python 后端时有意义 |
+| `md5fp bench`（P-0005 框架：正确性 + 单条/批量/index 吞吐） | ✅ | 已覆盖 CPU 与 OpenCL GPU |
 | `walk` 可插拔后端（默认内置零依赖） | ✅ | `--backend` / `--backend-module` |
 | `md5fp pool` 进程级分片协调器 | ✅ | 见 §1.2 |
 | C/C++/Rust 标量后端 + 批量 ABI | ✅ | `native_c` / `native_cpp` / `native_rust`，见 `native/README.md` |
@@ -123,6 +123,22 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   （测试覆盖）；`enumerate` 11.5–13.0 M/s，`walk` 11.7–13.1 M/s。
 - **阶段**：Phase 3（已完成）。
 
+### 1.4.3 GPU 搜索路径优化（已完成）
+
+- **问题**：OpenCL 初版 `index_scores` 返回 `list[int]`，1 MiB 批次仅列表转换
+  就约 50 ms；即使 GPU 内核很快，完整搜索仍被限制在约 20 M/s。
+- **怎么做**：
+  - 返回 `bytes`（`bytes(out)` 在 C 层拷贝，约 1 ms/MiB）；
+  - `preferred_batch_size` 让搜索层自动用 2 MiB 批次；
+  - `index_scores_compact` 追加归约内核，主机只读回批内最大值；
+    未命中时完全不回传整批分数；
+  - 每 work-item 处理 4 个索引（`UNROLL=4`）提供 ILP；
+  - `walk` 默认改为按时间 flush（0/5s），`enumerate` 在大批次下把有效检查点
+    间隔放大到 64 个批次。
+- **验收**：OpenCL 与 Python 逐字节一致；k=8 命中与 CPU 完全一致；
+  完整 `walk` 1014 M/s、`enumerate` 853–968 M/s。
+- **阶段**：Phase 4（已完成）。
+
 ### 1.5 校验策略
 
 | 项 | 做什么 | 怎么做 | 阶段 |
@@ -157,7 +173,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | GPU | NVIDIA CUDA | Phase 4 | ⏳ |
 | GPU | AMD HIP / ROCm | Phase 4 | ⏳ |
 | GPU | Intel oneAPI / SYCL | Phase 4 | ⏳ |
-| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | 🚧（Rusticl / 780M） |
+| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | ✅（Rusticl / 780M） |
 | GPU | Vulkan compute（跨厂商兜底） | Phase 4 | ⏳（OpenCL 之后） |
 | NPU / DSA | Intel NPU（OpenVINO） | Phase 5 | 💤 |
 | NPU / DSA | AMD XDNA（Ryzen AI） | Phase 5 | 💤 |
@@ -169,12 +185,17 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 
 - **硬件**：AMD Radeon 780M（Phoenix1，RDNA3 核显）；Vulkan 1.4（RADV），
   Mesa 25.2；无独立 NPU 设备。
-- **OpenCL（进行中）**：安装 `mesa-opencl-icd` 使用 Rusticl；后端用 ctypes
-  加载 `libOpenCL`，实现 `index_scores`（counter/splitmix → MD5 → 前缀比较）
-  与批量评分。先做正确性对拍，再测吞吐并确定优先级。
-- **Vulkan（OpenCL 完成之后）**：用户要求在同一开发机补齐 Vulkan compute；
+- **OpenCL（已完成）**：安装 `mesa-opencl-icd` 使用 Rusticl；后端用 ctypes
+  加载 `libOpenCL`，内核完成 counter/splitmix → MD5 → 前缀比较。
+  - `index_scores` 返回 `bytes`，避免逐元素 Python 转换；
+  - `index_scores_compact` 在 GPU 上归约批内最大值，未命中时不回传整批；
+  - `UNROLL=4`、2 MiB 自动批量、优先级 40；
+  - 实测完整 `walk` 1014 M/s、`enumerate` 853–968 M/s；GPU busy 80–86%，
+    sclk 2.7 GHz。
+- **Vulkan（下一步，用户要求）**：在同一开发机补齐 Vulkan compute；
   复用同一套 MD5 内核逻辑，编译为 SPIR-V，作为跨厂商兜底和无 OpenCL
-  环境的路径。主机侧比 OpenCL 复杂，排在其后。
+  环境的路径。需要先确认/安装 GLSL→SPIR-V 工具链（`glslang-tools` 或
+  `clspv`），再实现实例/设备/管线/描述符/命令缓冲的主机侧。
 - **NPU**：`/dev/accel` 不存在，本机暂无可接入的 NPU/DSA。
 
 每个后端接入流程见 [`BACKENDS.md §9`](BACKENDS.md)。
@@ -193,8 +214,8 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | P-0001 | 截断映射全图统计 | ✅（d=5/6/7，含 K=100 对照） | 可选：suffix/pad 在 d=7 的更多对照 |
 | P-0002 | 真实轨道抽样 | ✅ | — |
 | P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
-| P-0004 | 吞吐标定 | ✅（标定） | 完整 k=10/11 在部署机跑 ⏳ Phase 2 |
-| P-0005 | 多后端吞吐基准 | ✅（x86 完成） | 每接一个后端填入 `artifacts/backends.json` ⏳ Phase 2+ |
+| P-0004 | 吞吐标定 | ✅（标定） | GPU 跑完整 k=10（约 18 分钟）/k=11（约 5 小时）⏳ |
+| P-0005 | 多后端吞吐基准 | ✅（x86 + iGPU） | 每接一个后端填入 `artifacts/backends.json` ⏳ |
 
 新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。
 

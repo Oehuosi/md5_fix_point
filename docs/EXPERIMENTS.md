@@ -39,8 +39,8 @@ git 提交、参数、时间），这是"可复现"的物证。
 | [P-0001](../experiments/P-0001-truncated-map/README.md) | 截断映射全图统计 | 实验 | d=5/6 完成，d=7 待运行 |
 | [P-0002](../experiments/P-0002-real-orbit-sampling/README.md) | 真实轨道抽样观测 | 实验 | 已完成 |
 | [P-0003](../experiments/P-0003-prefix-score-distribution/README.md) | 前缀分数分布检验 | 实验 | 已完成（k≤5） |
-| [P-0004](../experiments/P-0004-reproduce-k10-k11/README.md) | 复现 k=10/k=11 + 吞吐标定 | 实验 | 标定完成，搜索待运行（本机可跑） |
-| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | x86 完成，跨架构进行中 |
+| [P-0004](../experiments/P-0004-reproduce-k10-k11/README.md) | 复现 k=10/k=11 + 吞吐标定 | 实验 | 标定完成，本机 GPU 可跑 |
+| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | x86 + iGPU OpenCL 完成，跨架构进行中 |
 
 ---
 
@@ -147,13 +147,15 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 | 8 核聚合 `counter` | — | **15.3 M/s** |
 
 当前原生 `native_rust` AVX-512 单核约 13 M/s，8 worker pool 实测聚合约
-**91 M/s**。按期望次数 $16^k$ 推算（中位数约为期望的 0.69 倍）：
+**91 M/s**；OpenCL/Rusticl（Radeon 780M）完整搜索约 **1.0 G/s**。
+按期望次数 $16^k$ 推算（中位数约为期望的 0.69 倍）：
 
-| 目标 | 期望次数 | 单核期望 | 8 worker 期望 | 8 worker 中位数 |
-|---|---:|---:|---:|---:|
-| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 2.3 小时 |
-| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 1.6 天 |
-| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 24.8 天 |
+| 目标 | 期望次数 | 单核期望 | 8 worker 期望 | GPU 期望 | GPU 中位数 |
+|---|---:|---:|---:|---:|---:|
+| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 18 分钟 | 13 分钟 |
+| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 4.9 小时 | 3.4 小时 |
+| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 3.3 天 | 2.3 天 |
+| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 52 天 | 36 天 |
 
 建议先跑 $k=10$ 验证链路，再跑 $k=11$；命令见实验目录。
 
@@ -162,17 +164,22 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 在 x86/ARM/RISC-V/GPU 上建立"硬件 × 后端"吞吐矩阵。x86 部分已完成，
 跨架构部分待 ARM/RISC-V/GPU 硬件。
 
-开发机（AMD Ryzen 7 7840H，单核）实测：
+开发机（AMD Ryzen 7 7840H + Radeon 780M）实测：
 
-| 入口 | 模式 | python | native_c | native_rust |
-|---|---|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | **12.99 M/s** |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | **13.00 M/s** |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | **13.07 M/s** |
+| 入口 | 模式 | python | native_c | native_rust | opencl |
+|---|---|---:|---:|---:|---:|
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **968.2 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **853.0 M/s** |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **1013.7 M/s** |
 
-裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 → AVX2 10.65
-→ AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 → AVX2 12.61 →
-AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与裸评分基本同速。
+CPU 裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 →
+AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
+AVX2 12.61 → AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与裸评分
+基本同速。
+
+OpenCL（Rusticl / 780M）：裸 `index_scores` counter 1093 M/s、splitmix
+1468 M/s；compact（GPU 批内最大值）约 939 M/s；完整 `walk` 1014 M/s。
+GPU 满载时 `radeontop` busy 约 80–86%，sclk 2.7 GHz，主机 CPU 约 16–26%。
 完整数据与复现命令见 `artifacts/backends.json` 与实验目录。
 
 ---

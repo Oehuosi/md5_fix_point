@@ -110,7 +110,10 @@ ASCII 版本（便于纯文本环境阅读）：
 | `digest_hex_many(batch)` | 方法 | 批量摘要，默认逐项循环；向量化后端覆写 |
 | `score_many(texts, k)` | 方法 | 批量算公共前缀分数；GPU 后端可把生成/摘要/比较融合 |
 | `supports_index_scores` | 类属性 | 是否实现索引区间直接评分 |
-| `index_scores(start, count, mode, seed)` | 方法 | 可选：直接对索引区间完成"生成→摘要→比较" |
+| `preferred_batch_size` | 类属性 | 自动批量提示；GPU 默认 2 MiB，CPU 为 `None` |
+| `index_scores(start, count, mode, seed)` | 方法 | 可选：直接对索引区间完成"生成→摘要→比较"；可返回 `list[int]` 或 `bytes` |
+| `supports_index_scores_compact` | 类属性 | 是否实现 GPU 批内最大值归约 |
+| `index_scores_compact(start, count, mode, seed, target_k)` | 方法 | 可选：返回 `(batch_max, scores)`；未命中时 `scores=None` |
 | `validate(samples)` | 方法 | 与标准库 `hashlib` 逐字节对拍 |
 | `info()` | 方法 | 元数据字典，供 `md5fp backends` 与 `bench` 使用 |
 
@@ -144,10 +147,15 @@ ASCII 版本（便于纯文本环境阅读）：
 
 默认实现都以 `digest_hex` 为原子操作，行为与逐项调用完全一致。
 **`enumerate` 与 `walk` 已支持按批消费**：`--batch-size 0` 自动选择
-（支持批量的后端用 4096，否则逐项）；批量与逐项在 `trials`、`next_index`、
-`best_*`、`hit` 上完全一致（有测试覆盖）。批内 bookkeeping 是整批完成的
-（`max(scores)`/`scores.index`，只在整批存在命中时才逐项扫描），不再对每个
-候选执行 Python 循环。
+（优先使用后端的 `preferred_batch_size`；CPU 原生为 4096，OpenCL 为 2 MiB；
+否则逐项）；批量与逐项在 `trials`、`next_index`、`best_*`、`hit` 上完全一致
+（有测试覆盖）。批内 bookkeeping 是整批完成的（`max(scores)`/`scores.index`，
+只在整批存在命中时才逐项扫描），不再对每个候选执行 Python 循环。
+
+GPU 后端还可以实现 `index_scores_compact`：内核先把分数写入设备缓冲，再用
+一个归约内核求出批内最大值，主机只读回 1 个 uint；只有 `batch_max >= target_k`
+时才把整批分数搬回主机。这样常规批次完全避开 1 MiB 级的主机传输和 Python
+`max()`，完整搜索才能跑到 GPU 的吞吐上限。
 
 原生后端还实现了融合批量评分 `md5fp_scores_batch`：在 C/Rust 内直接完成
 MD5 + 前缀比较，避免来回传 hex 字符串。
@@ -172,9 +180,12 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 ### 6.2 `enumerate` / `orbit`（常规入口）
 
 - 通过 `get_backend(name)` 从注册表取实例；
-- 搜索循环按后端能力选择 `index_scores` / `score_many` / `digest_hex_many` /
-  `digest_hex`，替换后端不需要改搜索代码；
-- `--backend auto` 默认选择优先级最高的可用后端。
+- 搜索循环按后端能力选择 `index_scores_compact` / `index_scores` /
+  `score_many` / `digest_hex_many` / `digest_hex`，替换后端不需要改搜索代码；
+- `--backend auto` 默认选择优先级最高的可用后端；
+- `opencl`：ctypes 加载系统 `libOpenCL`，内核在设备上完成
+  counter/splitmix → MD5 → 前缀比较；`digest_hex` 仍委托 hashlib，
+  通用摘要接口不经过 GPU。
 
 ## 7. 后端矩阵与现状
 
@@ -188,8 +199,8 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 | GPU | NVIDIA CUDA | 计划 |
 | GPU | **AMD HIP / ROCm** | 计划 |
 | GPU | **Intel oneAPI / SYCL** | 计划 |
-| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | 计划 |
-| GPU | Vulkan compute（跨厂商兜底） | 可选 |
+| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | **已实现**（Rusticl / Radeon 780M） |
+| GPU | Vulkan compute（跨厂商兜底） | OpenCL 之后实现 |
 | NPU / DSA | Intel NPU（OpenVINO） | 后期 |
 | NPU / DSA | AMD XDNA（Ryzen AI） | 后期 |
 | NPU / DSA | Qualcomm Hexagon | 后期 |
@@ -225,23 +236,49 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 搜索路径实测：
 
-| 入口 | 模式 | python | native_rust | native_c |
-|---|---|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | **13.00 M/s** | 11.59 M/s |
-| `enumerate` | counter | 1.95 M/s | **12.99 M/s** | 11.56 M/s |
-| `walk` | counter | 1.91 M/s | **13.07 M/s** | 11.66 M/s |
+| 入口 | 模式 | python | native_rust | native_c | opencl (780M) |
+|---|---|---:|---:|---:|---:|
+| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **853.0 M/s** |
+| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **968.2 M/s** |
+| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **1013.7 M/s** |
 
 结论：
 
-- 整批 bookkeeping 消除了 Python 逐项循环，完整搜索已接近裸 `index_scores`
-  （13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
-- 优先级按实测调整：`native_rust`(30) > `native_c`(20) > `native_cpp`(15) > `python`(0)；
+- 整批 bookkeeping 消除了 Python 逐项循环；CPU 完整搜索已接近裸
+  `index_scores`（13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
+- OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **0.85–1.0 G/s**，
+  相对 8 核 CPU 聚合约 10×；
+- 优先级按实测调整：`opencl`(40) > `native_rust`(30) > `native_c`(20) >
+  `native_cpp`(15) > `python`(0)；
 - Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
   均略快于 C；
-- 下一步：ARM NEON/SVE、RISC-V RVV。
+- 下一步：Vulkan compute（用户要求，排在 OpenCL 之后）；ARM NEON/SVE、
+  RISC-V RVV 等硬件就绪后再做。
 
-OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
-CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。
+### 7.2 OpenCL 后端（Radeon 780M / Rusticl）
+
+实现要点：
+
+- Python 侧用 ctypes 加载系统 `libOpenCL`，无第三方依赖；
+- 内核一次性完成 counter/splitmix 候选生成 → 32 字节 ASCII 消息 → MD5 →
+  前缀比较；`index_scores` 只回传 1 字节/索引；
+- `index_scores_compact` 追加一个 256 线程的归约内核求批内最大值，
+  未命中时不回传整批分数；
+- 每个 work-item 处理 `UNROLL=4` 个连续索引，提供指令级并行；
+- 自动批量 2 MiB；设备选择可用 `MD5FP_OPENCL_DEVICE` 指定序号；
+- `digest_hex`/`digest_hex_many` 仍用 hashlib（正确性参考），
+  `md5fp bench --index-trials` 单独测 GPU 热路径。
+
+实测：
+
+| 指标 | counter | splitmix |
+|---|---:|---:|
+| 裸 `index_scores`（1 MiB 批次） | 1093 M/s | 1468 M/s |
+| `index_scores_compact`（1 MiB 批次） | 939 M/s | 939 M/s |
+| 完整 `walk` / `enumerate` | 1014 M/s | 853 M/s |
+
+监控（`radeontop`）：完整搜索时 GPU busy 约 80–86%，`sclk` 2.7 GHz，
+主机进程 CPU 约 16–26%。`UNROLL=4`、2 MiB 批次是当前最优组合。
 
 ## 8. 目录结构
 
@@ -277,10 +314,11 @@ src/md5fp/
 
 ## 11. 后续接入顺序（建议）
 
-1. **Rust 或 C 标量**：验证接口与性能收益，作为第一个非 Python 实现；
-2. **x86 AVX2**：最容易验证的向量化路径；
-3. **ARM NEON / RISC-V RVV**：覆盖两类边缘设备；
-4. **NVIDIA CUDA → AMD HIP/ROCm → OpenCL/Vulkan**：GPU 路径按硬件可得性推进。
+1. **x86 标量 / multi-buffer / AVX2 / AVX-512**：✅ 已完成；
+2. **OpenCL / Rusticl**：✅ 已完成（Radeon 780M，完整搜索约 1 G/s）；
+3. **Vulkan compute**：下一步（用户要求，跨厂商兜底）；
+4. **ARM NEON / RISC-V RVV**：硬件就绪后覆盖边缘设备；
+5. **NVIDIA CUDA / AMD HIP / Intel oneAPI**：按硬件可得性推进。
 
 每一步都先过 `validate()`，再谈吞吐。
 
@@ -320,7 +358,9 @@ md5fp pool --resume --stop-on-hit --run-dir runs/pool-demo
 ```
 
 `--worker backend[:weight]` 可重复；缺省使用所有可用后端。每个 worker 是一个
-独立的 `md5fp walk` 进程，产物在 `<run-dir>/workers/<name>/` 下。
+独立的 `md5fp walk` 进程，产物在 `<run-dir>/workers/<name>/` 下。权重应按
+P-0005 的实测吞吐分配：Radeon 780M 的 `opencl` 约 1 G/s，`native_rust`
+单进程约 13 M/s，比例约 77:1（实际可用 `opencl:90` + 若干 `native_rust:1`）。
 
 `--stop-on-hit` 会把 `walk --stop-on-hit` 透传给每个 worker，并由协调器每
 50 ms 扫描各 worker 的 `results.jsonl`：任一 worker 写出命中后，立即向其余
@@ -371,6 +411,10 @@ flush，会因 8 个进程频繁原子落盘降到约 56–60 M/s。命中结果
 
 - **开发期**：`tests` 与 `md5fp bench` 强制 `validate()`；新后端必须与
   `PythonBackend` 逐字节一致；
+- **GPU 特殊项**：OpenCL 的 `digest_hex` 委托 hashlib，因此 `validate()`
+  只覆盖通用接口；`index_scores`/`index_scores_compact` 另有
+  `tests/test_opencl_backend.py` 与 CPU 逐项对拍（含 counter/splitmix、
+  64 位边界、定义域末端）；
 - **生产期**：搜索入口（`enumerate`/`orbit`/`walk`）默认**不**调用
   `validate()`，直接使用后端结果；
 - **认证指纹**：首次认证后，在 manifest 中记录后端名、版本、设备、驱动版本、
