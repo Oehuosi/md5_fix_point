@@ -58,24 +58,27 @@
 
 - **做什么**：让 `run_enumerate` 与 `walk` 按批消费 `Backend.score_many` /
   `digest_hex_many`，而不是逐项调用。
-- **怎么做**：以 `batch_size` 为单位生成候选、取回分数；逐项更新 best/hit；
+- **怎么做**：以 `batch_size` 为单位生成候选、取回分数；批内用
+  `max(scores)` / `scores.index()` 整批更新 best，仅在整批存在命中时才逐项扫描；
   `batch_size=0` 自动（支持批量的后端用 4096，否则逐项）。
   `walk` 保持单文件零依赖，批量只在后端支持时启用。
 - **验收**：与逐项模式在 `trials`、`next_index`、`best_*`、`hit` 上完全一致
-  （已加测试）；`native_rust` 在 `enumerate`/`walk` 上快于 `python`。
+  （已加测试，含 `max_trials` 截断与续跑等价性）；`native_rust` 在
+  `enumerate`/`walk` 上快于 `python`。
 - **阶段**：Phase 3（已完成）。
 
 **结果**（本机，见 `artifacts/backends.json`）：
 
-| 入口 | 模式 | python | native_rust |
-|---|---|---:|---:|
-| `enumerate` | counter | 1.983 M/s | **4.482 M/s** |
-| `enumerate` | splitmix | 0.889 M/s | **4.589 M/s** |
-| `walk` | counter | 1.691 M/s | **3.208 M/s** |
+| 入口 | 模式 | python | native_c | native_rust |
+|---|---|---:|---:|---:|
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | **12.99 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | **13.00 M/s** |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | **13.07 M/s** |
 
-索引评分（`index_scores`）已把 splitmix/counter 的"索引 → 候选 → MD5 → 分数"
-整条链路下沉到原生：splitmix 提升约 5.2×，counter 约 2.3×，walk 约 1.9×。
-**后续**：multi-buffer 标量优化与 SIMD。
+索引评分（`index_scores`）把 splitmix/counter 的"索引 → 候选 → MD5 → 分数"
+整条链路下沉到原生；整批 bookkeeping 又消除了逐项 Python 循环。搜索现在与
+裸评分基本同速（Rust AVX-512 13.07 vs 13.58 M/s），相对 `python` 约 14×。
+**后续**：multi-buffer 标量优化与 SIMD（x86 已完成，见 §1.4.1）。
 
 ### 1.4.1 标量核心优化（x86 部分完成）
 
@@ -89,6 +92,18 @@
 - **剩余**：ARM NEON/SVE、RISC-V RVV；
   `digest_hex` 批量路径也可接入 multi-buffer/SIMD。
 - **阶段**：Phase 3（x86 部分完成）。
+
+### 1.4.2 搜索批量 bookkeeping（已完成）
+
+- **问题**：批量取回分数后仍在 Python 里逐项比较、更新 best/hit，完整搜索被
+  限制在约 7 M/s，低于裸 `index_scores` 的 13 M/s。
+- **怎么做**：整批用 `max(scores)` 求批内最优、`scores.index()` 定位；只有
+  `batch_best >= target_k` 时才扫描命中偏移。`stop_on_hit` 用 `next()` 找第一个
+  命中并只消费到该位置，保证 `trials`/`next_index` 与逐项模式一致。
+  `enumerate` 检查点改为批次边界（跨过 `checkpoint_every` 的倍数时保存）。
+- **验收**：批量与逐项结果一致、`max_trials` 精确截断、续跑与一次性运行一致
+  （测试覆盖）；`enumerate` 11.5–13.0 M/s，`walk` 11.7–13.1 M/s。
+- **阶段**：Phase 3（已完成）。
 
 ### 1.5 校验策略
 

@@ -13,6 +13,8 @@
 - Phase 2 的 C/C++/Rust **标量后端与批量 ABI**：已完成；
 - Phase 3 的批量化、索引评分下沉、**8 路 multi-buffer、AVX2 与 AVX-512
   （C/C++/Rust）**：已完成（裸 `index_scores` splitmix：Rust 6.44 → 13.58 M/s）；
+- 搜索层整批 bookkeeping：已完成（完整搜索 `enumerate`/`walk` 达 12–13 M/s，
+  与裸评分基本同速）；
 - 当前下一步：ARM NEON / SVE、RISC-V RVV。
 
 ---
@@ -89,6 +91,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [x] Rust AVX2
 - [ ] ARM NEON（Rust）
 - [x] 搜索层与 `walk` 按批消费 `Backend.score_many` / `digest_hex_many`
+- [x] 整批 bookkeeping：批内 `max/index`，仅在命中时逐项扫描
 - [x] splitmix/counter 索引评分下沉到原生（`index_scores`）
 - [ ] `CompositeBackend`：单进程内融合 CPU 进程池与 GPU
 

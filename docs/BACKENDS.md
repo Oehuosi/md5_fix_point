@@ -144,7 +144,9 @@ ASCII 版本（便于纯文本环境阅读）：
 默认实现都以 `digest_hex` 为原子操作，行为与逐项调用完全一致。
 **`enumerate` 与 `walk` 已支持按批消费**：`--batch-size 0` 自动选择
 （支持批量的后端用 4096，否则逐项）；批量与逐项在 `trials`、`next_index`、
-`best_*`、`hit` 上完全一致（有测试覆盖）。
+`best_*`、`hit` 上完全一致（有测试覆盖）。批内 bookkeeping 是整批完成的
+（`max(scores)`/`scores.index`，只在整批存在命中时才逐项扫描），不再对每个
+候选执行 Python 循环。
 
 原生后端还实现了融合批量评分 `md5fp_scores_batch`：在 C/Rust 内直接完成
 MD5 + 前缀比较，避免来回传 hex 字符串。
@@ -223,14 +225,14 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 | 入口 | 模式 | python | native_rust | native_c |
 |---|---|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | **7.30 M/s** | 6.80 M/s |
-| `enumerate` | counter | 1.95 M/s | **7.21 M/s** | 6.76 M/s |
-| `walk` | counter | 1.70 M/s | **4.35 M/s** | 4.05 M/s |
+| `enumerate` | splitmix | 0.88 M/s | **13.00 M/s** | 11.59 M/s |
+| `enumerate` | counter | 1.95 M/s | **12.99 M/s** | 11.56 M/s |
+| `walk` | counter | 1.91 M/s | **13.07 M/s** | 11.66 M/s |
 
 结论：
 
-- 搜索层仍受 Python 逐项 bookkeeping 限制（完整搜索约 7 M/s 上限），
-  裸 `index_scores` 可达 13.58 M/s（Rust AVX-512）；
+- 整批 bookkeeping 消除了 Python 逐项循环，完整搜索已接近裸 `index_scores`
+  （13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
 - 优先级按实测调整：`native_rust`(30) > `native_c`(20) > `native_cpp`(15) > `python`(0)；
 - Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
   均略快于 C；

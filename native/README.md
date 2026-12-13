@@ -72,7 +72,8 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 | C | 5.57 M/s | 8.05 M/s | 10.65 M/s | 11.47 M/s |
 | Rust | 6.44 M/s | 6.99 M/s | 12.61 M/s | **13.58 M/s** |
 
-完整 `enumerate` 会叠加 Python 的逐项 bookkeeping，实测约 7 M/s（AVX-512）。
+完整 `enumerate`/`walk` 的批内 bookkeeping 已整批完成，实测约 12–13 M/s
+（AVX-512），与裸评分基本同速。
 剩余优化：ARM NEON/SVE、RISC-V RVV。
 
 ## 正确性

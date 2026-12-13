@@ -146,12 +146,13 @@ src/md5fp/
   单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
 - `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（支持批量的后端用
   4096，否则逐项）；批量与逐项结果完全一致，检查点/状态记录实际 `batch_size`。
+  批内 bookkeeping 整批完成（`max`/`index`，仅在命中时逐项扫描）。
   原生后端实现 `index_scores`：直接对索引区间完成 splitmix/counter 生成 →
   MD5 → 前缀比较。
-- 原生实现包含 scalar / 8 路 multi-buffer / x86 AVX2，运行时按 CPU 特性选择；
-  `MD5FP_IMPL=scalar|multibuffer|avx2|avx512` 可强制（测试/基准用）。裸
-  `index_scores`（splitmix）约 13.58 M/s（native_rust AVX-512）；完整
-  `enumerate` 受 Python bookkeeping 限制约 7 M/s。优先级：`native_rust`(30) >
+- 原生实现包含 scalar / 8 路 multi-buffer / x86 AVX2 / AVX-512，运行时按 CPU
+  特性选择；`MD5FP_IMPL=scalar|multibuffer|avx2|avx512` 可强制（测试/基准用）。
+  裸 `index_scores`（splitmix）约 13.58 M/s（native_rust AVX-512）；完整
+  `enumerate`/`walk` 约 13 M/s，与裸评分基本同速。优先级：`native_rust`(30) >
   `native_c`(20) > `native_cpp`(15) > `python`(0)。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
