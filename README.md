@@ -132,13 +132,14 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 
 ## 多后端框架
 
-搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）
-与 C/C++/Rust 标量后端；后续按同一接口接入 CPU 向量指令（AVX2 / NEON / RVV）
-与 GPU（NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI、OpenCL）。`md5fp bench` 提供
-P-0005 的正确性对拍与吞吐基准。详见 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
+搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）、
+C/C++/Rust 标量后端，以及 x86 AVX2 / AVX-512 索引评分；后续按同一接口接入
+ARM NEON/SVE、RISC-V RVV 与 GPU（NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI、
+OpenCL）。`md5fp bench` 提供 P-0005 的正确性对拍与吞吐基准。详见
+**[docs/BACKENDS.md](docs/BACKENDS.md)**。
 
 ```bash
-python native/build.py                          # 可选：构建 C/C++/Rust 标量后端
+python native/build.py                          # 可选：构建 C/C++/Rust 原生后端
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
 md5fp pool --start 0 --end 100000000 --target-k 8 \
