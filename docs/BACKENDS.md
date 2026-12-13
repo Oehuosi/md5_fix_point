@@ -251,7 +251,21 @@ src/md5fp/
 - 与现有 `walk`/`enumerate` 的 counter 分片天然契合，也可跨机器；
 - 容错：某个 worker 挂了，只重跑它的区间；
 - 负载均衡：按 P-0005 实测的各后端吞吐分配区间长度；
-- 代价：需要一个协调器（后续可加 `md5fp pool` 生成计划、合并结果）。
+- **已实现**：`md5fp pool` 负责生成计划、并发启动 worker、按 index 合并结果。
+
+```bash
+md5fp pool --start 0 --end 100000000 --target-k 8 \
+           --worker cpu:3 --worker gpu:1 \
+           --run-dir runs/pool-demo
+
+# 只生成计划 / 只合并结果 / 续跑
+md5fp pool --start 0 --end 100000000 --worker cpu:3 --plan-only --run-dir runs/pool-demo
+md5fp pool --merge-only --run-dir runs/pool-demo
+md5fp pool --resume --run-dir runs/pool-demo
+```
+
+`--worker backend[:weight]` 可重复；缺省使用所有可用后端。每个 worker 是一个
+独立的 `md5fp walk` 进程，产物在 `<run-dir>/workers/<name>/` 下。
 
 ### 12.2 进程内组合后端（后续）
 

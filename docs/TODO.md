@@ -1,0 +1,165 @@
+# TODO / 路线备忘
+
+记录**已讨论但尚未完成**的设计与工作。每条尽量写清：**做什么**、**怎么做**、
+**在什么阶段做**、**当前状态**。
+
+状态标记：✅ 已完成 · 🚧 进行中 · ⏳ 计划 · 💤 远期
+
+阶段编号与 [`ROADMAP.md`](ROADMAP.md) 一致：
+
+- Phase 0：骨架与链路
+- Phase 1：纯 Python 验证与小规模实验
+- Phase 2：C/C++/Rust 标量后端
+- Phase 3：CPU 向量指令与搜索层批量化
+- Phase 4：GPU 后端
+- Phase 5：分布式、社区、NPU/DSA
+
+---
+
+## 1. 多后端框架
+
+### 1.1 已落地
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| `Backend` 契约（`digest_hex` / 批量 / `validate` / `info` / 能力声明） | ✅ | Phase 0–2 基础 |
+| `md5fp bench`（P-0005 框架：正确性 + 单条/批量吞吐） | ✅ | 只有 Python 后端时有意义 |
+| `walk` 可插拔后端（默认内置零依赖） | ✅ | `--backend` / `--backend-module` |
+| `md5fp pool` 进程级分片协调器 | ✅ | 见 §1.2 |
+
+### 1.2 `md5fp pool` 增强
+
+已完成：按权重切区间、并发启动 `md5fp walk` 子进程、按 index 合并命中、
+`--plan-only` / `--merge-only` / `--resume` / `--worker-max-trials`。
+
+后续：
+
+| 项 | 做什么 | 怎么做 | 阶段 |
+|---|---|---|---|
+| 自动权重 | 按各后端实测吞吐分配区间 | 读取 `artifacts/backends.json` 或 `md5fp bench` 结果，归一化为权重 | Phase 3 |
+| 失败重分配 | worker 失败后把剩余区间交给其他 worker | 读取失败 worker 的 `status.next_index`，把 `[next, end)` 追加到其他 worker 队列 | Phase 3 |
+| 动态调度 | 不预设固定区间，按完成速度领任务 | 把区间切成小块（work stealing），协调器维护任务队列 | Phase 4–5 |
+| 跨机器协调 | 多台设备共同跑一个 pool | 共享 plan/status/结果（文件同步或简单网络协议） | Phase 5 |
+| 资源隔离 | 指定 worker 绑核/绑卡 | `taskset`、`CUDA_VISIBLE_DEVICES`、`HIP_VISIBLE_DEVICES` 等 | Phase 4 |
+
+### 1.3 进程内组合后端 `CompositeBackend`
+
+- **做什么**：单进程内把批次分发给 CPU 进程池、CUDA、HIP/ROCm、OpenCL 等，
+  由搜索层透明使用。
+- **怎么做**：实现 `Backend.score_many`，内部按吞吐权重切批次、并发提交、
+  按 index 归并；CPU 子后端用进程池，GPU 用线程/流。
+- **前置**：搜索层批量化（§1.4）。
+- **必须解决**：批大小与背压、慢设备拖尾、检查点水位线、设备内存与上下文、
+  错误降级、结果确定性。
+- **阶段**：Phase 3–4。
+
+### 1.4 搜索层批量化
+
+- **做什么**：让 `run_enumerate` 按批消费 `Backend.score_many`，而不是逐项调用。
+- **怎么做**：以 `batch_size` 为单位生成候选、取回分数；逐项更新 best/hit；
+  检查点只推进"连续完成"的最低 index（水位线），避免续跑出现空洞。
+- **验收**：与逐项模式在 `trials`、`next_index`、`best_*`、`hit` 上完全一致；
+  现有测试全部保持通过。
+- **阶段**：Phase 3（第一个向量化后端落地时）。
+
+### 1.5 校验策略
+
+| 项 | 做什么 | 怎么做 | 阶段 |
+|---|---|---|---|
+| 开发期对拍 | 新后端必须与标准库一致 | `tests` 与 `md5fp bench` 强制 `validate()` | ✅ |
+| 生产期信任 | 搜索入口默认不 validate | `enumerate`/`orbit`/`walk` 直接使用结果 | ✅ |
+| 认证指纹 | 环境变化时发现回归 | manifest 记录后端版本、设备、驱动、验证时间、参考样本哈希 | Phase 2 |
+| 显式校验 | 用户可要求重新对拍 | 增加 `--validate` 选项 | Phase 2 |
+| 周期自检 | 长时间运行的兜底 | 每 N 小时对固定样本重算一次 | Phase 3 |
+
+### 1.6 端侧部署
+
+| 项 | 做什么 | 怎么做 | 阶段 |
+|---|---|---|---|
+| 单文件入口 | 边缘设备零依赖启动 | `walk.py` 保持仅标准库；默认内置 hashlib | ✅ |
+| 外部后端模块 | 不装整包也能用加速版 | `--backend-module module:ClassName` | ✅ |
+| 交叉编译 | 为 ARM/RISC-V 设备提供后端 | 按目标三元组构建 C/Rust 扩展或独立可执行文件 | Phase 2–3 |
+| 离线安装包 | 无网络设备部署 | 预构建 wheel / 单文件二进制 | Phase 3 |
+
+---
+
+## 2. 后端矩阵
+
+| 类别 | 后端 | 阶段 | 状态 |
+|---|---|---|---|
+| CPU 标量 | Python (`hashlib`) | Phase 0 | ✅ |
+| CPU 标量 | C / C++ / Rust | Phase 2 | ⏳ |
+| CPU 向量 | x86 AVX2 | Phase 3 | ⏳ |
+| CPU 向量 | x86 AVX-512 | Phase 3 | ⏳ |
+| CPU 向量 | ARM NEON / SVE | Phase 3 | ⏳ |
+| CPU 向量 | RISC-V RVV | Phase 3 | ⏳ |
+| GPU | NVIDIA CUDA | Phase 4 | ⏳ |
+| GPU | AMD HIP / ROCm | Phase 4 | ⏳ |
+| GPU | Intel oneAPI / SYCL | Phase 4 | ⏳ |
+| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | ⏳ |
+| GPU | Vulkan compute（跨厂商兜底） | Phase 4 | 💤 |
+| NPU / DSA | Intel NPU（OpenVINO） | Phase 5 | 💤 |
+| NPU / DSA | AMD XDNA（Ryzen AI） | Phase 5 | 💤 |
+| NPU / DSA | Qualcomm Hexagon | Phase 5 | 💤 |
+| NPU / DSA | Apple ANE（CoreML） | Phase 5 | 💤 |
+| NPU / DSA | 厂商专用 DSA 加速器 | Phase 5+ | 💤 |
+
+每个后端接入流程见 [`BACKENDS.md §9`](BACKENDS.md)。
+
+---
+
+## 3. 实验
+
+| 编号 | 内容 | 状态 | 后续 |
+|---|---|---|---|
+| E-0001 | 周期轨不加速 | ✅ | — |
+| E-0002 | 生日攻击不适用 | ✅ | — |
+| E-0003 | 局部爬山无优势 | ✅（外部） | 本地小规模复现 ⏳ |
+| E-0004 | Grover 不实用 | ✅ | — |
+| E-0005 | 纪录推进 ×16 | ✅ | 定期复查公开纪录 |
+| P-0001 | 截断映射全图统计 | ✅（d=5/6/7，含 K=100 对照） | 可选：suffix/pad 在 d=7 的更多对照 |
+| P-0002 | 真实轨道抽样 | ✅ | — |
+| P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
+| P-0004 | 吞吐标定 | ✅（标定） | 完整 k=10/11 在部署机跑 ⏳ Phase 2 |
+| P-0005 | 多后端吞吐基准 | ✅（框架） | 每接一个后端填入 `artifacts/backends.json` ⏳ Phase 2+ |
+
+新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。
+
+---
+
+## 4. 文档
+
+| 文档 | 状态 | 后续 |
+|---|---|---|
+| `README.md` | ✅ | 随功能更新 |
+| `docs/MD5.md` | ✅ | — |
+| `docs/THEORY.md` | ✅ | 数值结论随实验更新 |
+| `docs/PRIOR_ART.md` | ✅ | 定期复查纪录 |
+| `docs/EXPERIMENTS.md` | ✅ | 新实验追加 |
+| `docs/ROADMAP.md` | ✅ | 阶段调整时更新 |
+| `docs/BACKENDS.md` | ✅ | 每接一个后端补充实现细节 |
+| `docs/WALK.md` | ✅ | 后端选项已补充 |
+| `docs/TODO.md`（本文） | ✅ | 完成一项就更新状态 |
+
+---
+
+## 5. 已知决策与约束
+
+1. **`walk.py` 必须保持单文件、仅标准库**，不得引入包内相对导入；
+   多后端通过 `--backend` / `--backend-module` 可选加载。
+2. **`validate()` 只在开发、`bench`、显式请求时执行**；生产搜索默认信任后端。
+3. **候选序列只由 `(index, mode, seed)` 决定**；pool 的分片不得破坏可复现性。
+4. **进程级分片优先于进程内组合**：先保证容错、可跨机器，再做单机多设备融合。
+5. **NPU/DSA 只预留接口**，是否高效映射 MD5 需逐设备评估，不预先承诺性能。
+
+---
+
+## 6. 开放问题
+
+- **pool 调度策略**：静态权重 vs 动态 work stealing，哪种在异构设备上更稳？
+- **检查点水位线**：批量模式下如何定义"连续完成"的最低 index，才能安全续跑？
+- **跨机器传输**：共享文件系统、对象存储还是轻量网络协议？
+- **认证指纹的粒度**：按后端二进制、按驱动、还是按设备实例？
+- **NPU 可行性**：哪些 NPU 暴露通用整数/位运算，能高效实现 MD5 压缩函数？
+- **GPU 内核共享**：CUDA / HIP / SYCL / OpenCL 是否用同一套内核源码生成，
+  还是各自维护？

@@ -78,6 +78,7 @@ md5fp enumerate --k 10 --resume --run-dir runs/E-0006-<时间戳>
 md5fp orbit --seed <32位hex> --max-steps 100000 --prefix-steps 100000
 md5fp walk --start 0 --end 100000000 --target-k 8 --status status.json --results results.jsonl
 md5fp bench --backend all --trials 1000000 --batch-size 4096
+md5fp pool --start 0 --end 100000000 --target-k 8 --worker cpu:3 --worker gpu:1 --run-dir runs/pool
 md5fp backends
 ```
 
@@ -135,6 +136,9 @@ src/md5fp/
   或 `--backend-module` 时才加载外部实现。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
+  `md5fp pool` 已实现进程级协调：按权重切区间、并发运行 walk 子进程、
+  按 index 合并结果。
+- 未完成的设计、阶段计划与开放问题记录在 `docs/TODO.md`；完成一项就更新状态。
 - `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
   后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。
 

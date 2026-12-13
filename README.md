@@ -140,12 +140,16 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 ```bash
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
+md5fp pool --start 0 --end 100000000 --target-k 8 \
+           --worker cpu:3 --worker gpu:1 --run-dir runs/pool-demo   # 进程级多后端分片
 ```
+
+未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 
 ## 目录
 
 ```
-docs/            理论、既有工作、实验日志、路线图、MD5 介绍、遍历接口、多后端设计
+docs/            理论、既有工作、实验日志、路线图、MD5 介绍、遍历接口、多后端设计、TODO
 experiments/     可复现实验的定义
 artifacts/       小型关键产物（进版本库）
 runs/            原始运行产物（不进版本库）
