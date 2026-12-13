@@ -136,6 +136,7 @@ class Backend(ABC):
             "supports_batch": self.supports_batch,
             "supports_index_scores": self.supports_index_scores,
             "supports_index_scores_compact": self.supports_index_scores_compact,
+            "prefetch_batches": getattr(self, "prefetch_batches", 1),
             "preferred_batch_size": self.preferred_batch_size,
             "available": self.is_available(),
         }

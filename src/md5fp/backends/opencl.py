@@ -499,7 +499,8 @@ _REDUCE_KERNEL = r"""
 __kernel void md5fp_max_u32(
     __global const uint *values,
     ulong count,
-    __global uint *group_max)
+    __global uint *group_max,
+    uint out_offset)
 {
     uint lid = (uint)get_local_id(0);
     uint lsize = (uint)get_local_size(0);
@@ -528,7 +529,7 @@ __kernel void md5fp_max_u32(
         barrier(CLK_LOCAL_MEM_FENCE);
     }
     if (lid == 0u) {
-        group_max[group] = scratch[0];
+        group_max[out_offset + group] = scratch[0];
     }
 }
 """
@@ -775,6 +776,7 @@ class OpenCLBackend(Backend):
     supports_index_scores = True
     supports_index_scores_compact = True
     preferred_batch_size = 1 << 24
+    prefetch_batches = 4
 
     @classmethod
     def is_available(cls) -> bool:
@@ -1042,6 +1044,7 @@ class OpenCLBackend(Backend):
                 self._set_arg_mem(self._reduce_kernel, 0, group_buffer)
                 self._set_arg_ulong(self._reduce_kernel, 1, groups)
                 self._set_arg_mem(self._reduce_kernel, 2, max_buffer)
+                self._set_arg_uint(self._reduce_kernel, 3, 0)
                 local = ctypes.c_size_t(_REDUCE_LOCAL)
                 global_size = ctypes.c_size_t(_REDUCE_GROUPS * _REDUCE_LOCAL)
                 _check(
@@ -1100,6 +1103,148 @@ class OpenCLBackend(Backend):
         if batch_max < target_k:
             return batch_max, None
         return batch_max, bytes(out)
+
+    def index_scores_compact_many(
+        self,
+        start_index: int,
+        count: int,
+        batches: int,
+        mode: str,
+        seed: int = 0,
+        target_k: int = 32,
+    ) -> list[tuple[int, bytes | None]]:
+        """一次提交 ``batches`` 个批次，最后统一读回各自的最大值。
+
+        所有 score/reduce 内核先入队，主机只在最后阻塞一次；用于隐藏批间
+        主机开销。命中批次才回传整批分数。
+        """
+        count, start_index, mode_id = self._prepare(start_index, count, mode)
+        batches = int(batches)
+        if batches < 1:
+            raise ValueError("batches 必须为正")
+        if not 1 <= target_k <= 32:
+            raise ValueError("target_k 必须在 1..32 之间")
+        if count == 0:
+            return [(0, b"") for _ in range(batches)]
+        if start_index + count * batches > _DOMAIN_SIZE:
+            raise ValueError("索引区间超出定义域 [0, 2^128)")
+
+        groups = self._groups_for(count)
+        err = cl_int()
+        max_values = (cl_uint * (_REDUCE_GROUPS * batches))()
+        max_buffer = self._lib.clCreateBuffer(
+            self._context,
+            CL_MEM_READ_WRITE,
+            ctypes.c_size_t(ctypes.sizeof(max_values)),
+            None,
+            ctypes.byref(err),
+        )
+        _check(self._lib, err.value, "clCreateBuffer(max)")
+        buffers: list[tuple] = []
+        try:
+            with self._lock:
+                for i in range(batches):
+                    scores_buffer = self._lib.clCreateBuffer(
+                        self._context,
+                        CL_MEM_READ_WRITE,
+                        ctypes.c_size_t(count),
+                        None,
+                        ctypes.byref(err),
+                    )
+                    _check(self._lib, err.value, "clCreateBuffer(scores)")
+                    group_buffer = self._lib.clCreateBuffer(
+                        self._context,
+                        CL_MEM_READ_WRITE,
+                        ctypes.c_size_t(groups * ctypes.sizeof(cl_uint)),
+                        None,
+                        ctypes.byref(err),
+                    )
+                    _check(self._lib, err.value, "clCreateBuffer(group_max)")
+                    buffers.append((scores_buffer, group_buffer))
+                    self._enqueue_scores(
+                        scores_buffer,
+                        group_buffer,
+                        start_index + i * count,
+                        count,
+                        mode_id,
+                        seed,
+                    )
+                    self._set_arg_mem(self._reduce_kernel, 0, group_buffer)
+                    self._set_arg_ulong(self._reduce_kernel, 1, groups)
+                    self._set_arg_mem(self._reduce_kernel, 2, max_buffer)
+                    self._set_arg_uint(
+                        self._reduce_kernel, 3, i * _REDUCE_GROUPS
+                    )
+                    local = ctypes.c_size_t(_REDUCE_LOCAL)
+                    global_size = ctypes.c_size_t(
+                        _REDUCE_GROUPS * _REDUCE_LOCAL
+                    )
+                    _check(
+                        self._lib,
+                        self._lib.clEnqueueNDRangeKernel(
+                            self._queue,
+                            self._reduce_kernel,
+                            1,
+                            None,
+                            ctypes.byref(global_size),
+                            ctypes.byref(local),
+                            0,
+                            None,
+                            None,
+                        ),
+                        "clEnqueueNDRangeKernel(max)",
+                    )
+
+                _check(
+                    self._lib,
+                    self._lib.clEnqueueReadBuffer(
+                        self._queue,
+                        max_buffer,
+                        CL_TRUE,
+                        0,
+                        ctypes.c_size_t(ctypes.sizeof(max_values)),
+                        max_values,
+                        0,
+                        None,
+                        None,
+                    ),
+                    "clEnqueueReadBuffer(max)",
+                )
+
+                results = []
+                for i in range(batches):
+                    offset = i * _REDUCE_GROUPS
+                    batch_max = max(
+                        int(max_values[offset + j])
+                        for j in range(_REDUCE_GROUPS)
+                    )
+                    scores = None
+                    if batch_max >= target_k:
+                        out = (ctypes.c_ubyte * count)()
+                        _check(
+                            self._lib,
+                            self._lib.clEnqueueReadBuffer(
+                                self._queue,
+                                buffers[i][0],
+                                CL_TRUE,
+                                0,
+                                ctypes.c_size_t(count),
+                                out,
+                                0,
+                                None,
+                                None,
+                            ),
+                            "clEnqueueReadBuffer(scores)",
+                        )
+                        scores = bytes(out)
+                    results.append((batch_max, scores))
+                _check(self._lib, self._lib.clFinish(self._queue), "clFinish")
+        finally:
+            for scores_buffer, group_buffer in buffers:
+                self._lib.clReleaseMemObject(group_buffer)
+                self._lib.clReleaseMemObject(scores_buffer)
+            self._lib.clReleaseMemObject(max_buffer)
+        return results
 
     def _set_arg_ulong(self, kernel, index: int, value: int) -> None:
         argument = cl_ulong(value & _MASK64)
