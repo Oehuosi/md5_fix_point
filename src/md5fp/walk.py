@@ -421,9 +421,22 @@ def run_from_namespace(args) -> int:
             else:
                 state, reason = "completed", "end"
         else:
-            stop_outer = False
             while index < end_index:
+                if _STOP[0]:
+                    state, reason = "paused", "signal"
+                    break
+
+                remaining = None
+                if args.max_trials is not None:
+                    remaining = args.max_trials - (trials - base_trials)
+                    if remaining <= 0:
+                        state, reason = "paused", "max_trials"
+                        break
+
                 size = min(batch_size, end_index - index)
+                if remaining is not None:
+                    size = min(size, remaining)
+
                 base = index
                 texts = None
                 digests = None
@@ -432,7 +445,6 @@ def run_from_namespace(args) -> int:
                     scores = index_scores(base, size, "counter", 0)
 
                 if scores is None or len(scores) != size:
-                    scores = None
                     texts = [
                         (base + offset).to_bytes(16, "big").hex()
                         for offset in range(size)
@@ -443,86 +455,121 @@ def run_from_namespace(args) -> int:
                             f"后端 {args.backend} 的 digest_hex_many 返回 "
                             f"{len(digests)} 个结果，期望 {size}"
                         )
+                    scores = [
+                        common_prefix(text, digest) if text[0] == digest[0] else 0
+                        for text, digest in zip(texts, digests)
+                    ]
 
-                for offset in range(size):
-                    if _STOP[0]:
-                        state, reason = "paused", "signal"
-                        stop_outer = True
-                        break
-                    if args.max_trials is not None and trials - base_trials >= args.max_trials:
-                        state, reason = "paused", "max_trials"
-                        stop_outer = True
-                        break
+                batch_best = max(scores)
+                first_hit = None
+                if batch_best >= args.target_k:
+                    first_hit = next(
+                        offset
+                        for offset in range(size)
+                        if scores[offset] >= args.target_k
+                    )
 
-                    current = base + offset
-                    if scores is not None:
-                        score = scores[offset]
-                        text = None
-                        digest = None
+                if first_hit is not None and args.stop_on_hit:
+                    processed = first_hit + 1
+                    prefix_best = max(scores[:processed])
+                    if prefix_best > best_score:
+                        best_score = prefix_best
+                        best_offset = scores.index(prefix_best)
+                        if texts is not None:
+                            best_input = texts[best_offset]
+                            best_digest = digests[best_offset]
+                        else:
+                            best_input = index_to_hex(base + best_offset)
+                            best_digest = digest_hex(best_input.encode("ascii"))
+
+                    if texts is not None:
+                        text = texts[first_hit]
+                        digest = digests[first_hit]
                     else:
-                        text = texts[offset]
-                        digest = digests[offset]
-                        score = common_prefix(text, digest) if text[0] == digest[0] else 0
+                        text = index_to_hex(base + first_hit)
+                        digest = digest_hex(text.encode("ascii"))
+                    hits += 1
+                    results.write(
+                        {
+                            "kind": "hit",
+                            "score": scores[first_hit],
+                            "input": text,
+                            "digest": digest,
+                            "index": base + first_hit,
+                            "index_hex": text,
+                            "batch_size": batch_size,
+                        }
+                    )
+                    index = base + processed
+                    trials += processed
+                    state, reason = "completed", "hit"
+                    break
 
-                    if score > best_score:
-                        if text is None:
-                            text = index_to_hex(current)
-                        if digest is None:
-                            digest = digest_hex(text.encode("ascii"))
-                        best_score, best_input, best_digest = score, text, digest
+                if batch_best > best_score:
+                    best_score = batch_best
+                    best_offset = scores.index(batch_best)
+                    if texts is not None:
+                        best_input = texts[best_offset]
+                        best_digest = digests[best_offset]
+                    else:
+                        best_input = index_to_hex(base + best_offset)
+                        best_digest = digest_hex(best_input.encode("ascii"))
 
-                    if score >= args.target_k:
-                        if text is None:
-                            text = index_to_hex(current)
-                        if digest is None:
+                if first_hit is not None:
+                    hit_offsets = [
+                        offset
+                        for offset in range(size)
+                        if scores[offset] >= args.target_k
+                    ]
+                    for offset in hit_offsets:
+                        if texts is not None:
+                            text = texts[offset]
+                            digest = digests[offset]
+                        else:
+                            text = index_to_hex(base + offset)
                             digest = digest_hex(text.encode("ascii"))
-                        hits += 1
                         results.write(
                             {
                                 "kind": "hit",
-                                "score": score,
+                                "score": scores[offset],
                                 "input": text,
                                 "digest": digest,
-                                "index": current,
+                                "index": base + offset,
                                 "index_hex": text,
                                 "batch_size": batch_size,
                             }
                         )
-                        if args.stop_on_hit:
-                            index += 1
-                            trials += 1
-                            state, reason = "completed", "hit"
-                            stop_outer = True
-                            break
+                    hits += len(hit_offsets)
 
-                    index += 1
-                    trials += 1
+                index = base + size
+                trials += size
 
-                    flush_due = bool(
-                        flush_every and trials - last_flush_trials >= flush_every
+                flush_due = bool(
+                    flush_every and trials - last_flush_trials >= flush_every
+                )
+                if not flush_due and flush_seconds:
+                    flush_due = time.perf_counter() - last_flush_time >= flush_seconds
+                if flush_due:
+                    payload = _status_payload(
+                        args=args, state="running", reason=None,
+                        start_index=original_start, end_index=end_index, next_index=index,
+                        trials=trials, hits=hits, best_score=best_score,
+                        best_input=best_input, best_digest=best_digest,
+                        started_at=started_at, run_started=run_started,
                     )
-                    if not flush_due and flush_seconds and (trials & 0xFFFF) == 0:
-                        flush_due = time.perf_counter() - last_flush_time >= flush_seconds
-                    if flush_due:
-                        payload = _status_payload(
-                            args=args, state="running", reason=None,
-                            start_index=original_start, end_index=end_index, next_index=index,
-                            trials=trials, hits=hits, best_score=best_score,
-                            best_input=best_input, best_digest=best_digest,
-                            started_at=started_at, run_started=run_started,
+                    status_file.save(payload)
+                    if not args.quiet:
+                        print(
+                            f"trials={trials} next={index_to_hex(index)} "
+                            f"rate={payload['trials_per_second']} hits={hits}",
+                            file=sys.stderr,
+                            flush=True,
                         )
-                        status_file.save(payload)
-                        if not args.quiet:
-                            print(
-                                f"trials={trials} next={index_to_hex(index)} "
-                                f"rate={payload['trials_per_second']} hits={hits}",
-                                file=sys.stderr,
-                                flush=True,
-                            )
-                        last_flush_trials = trials
-                        last_flush_time = time.perf_counter()
+                    last_flush_trials = trials
+                    last_flush_time = time.perf_counter()
 
-                if stop_outer:
+                if args.max_trials is not None and trials - base_trials >= args.max_trials:
+                    state, reason = "paused", "max_trials"
                     break
             else:
                 state, reason = "completed", "end"
