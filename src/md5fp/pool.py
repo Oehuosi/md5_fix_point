@@ -170,6 +170,8 @@ def _worker_command(
     resume: bool,
     worker_max_trials: Optional[int],
     stop_on_hit: bool = False,
+    flush_every: Optional[int] = None,
+    flush_seconds: Optional[float] = None,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -196,6 +198,10 @@ def _worker_command(
         command += ["--max-trials", str(worker_max_trials)]
     if stop_on_hit:
         command.append("--stop-on-hit")
+    if flush_every is not None:
+        command += ["--flush-every", str(flush_every)]
+    if flush_seconds is not None:
+        command += ["--flush-seconds", str(flush_seconds)]
     return command
 
 
@@ -226,6 +232,8 @@ def launch(
     max_concurrent: int = 0,
     worker_max_trials: Optional[int] = None,
     stop_on_hit: bool = False,
+    flush_every: Optional[int] = None,
+    flush_seconds: Optional[float] = None,
 ) -> list[dict]:
     """并发启动所有 worker，返回各自的退出码与命令。
 
@@ -253,6 +261,8 @@ def launch(
             resume=resume,
             worker_max_trials=worker_max_trials,
             stop_on_hit=stop_on_hit,
+            flush_every=flush_every,
+            flush_seconds=flush_seconds,
         )
         if stop_event.is_set():
             # 命中已经由其他 worker 产生，本 worker 不再启动。
@@ -455,6 +465,8 @@ def run_pool(
     max_concurrent: int = 0,
     worker_max_trials: Optional[int] = None,
     stop_on_hit: bool = False,
+    flush_every: Optional[int] = None,
+    flush_seconds: Optional[float] = None,
 ) -> dict:
     """执行一次 pool：计划 → 启动 → 合并。"""
     run_dir = Path(run_dir).resolve()
@@ -487,5 +499,7 @@ def run_pool(
             max_concurrent=max_concurrent,
             worker_max_trials=worker_max_trials,
             stop_on_hit=stop_on_hit,
+            flush_every=flush_every,
+            flush_seconds=flush_seconds,
         )
     return merge(plan, run_dir, stop_on_hit=stop_on_hit)

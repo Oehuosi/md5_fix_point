@@ -195,8 +195,12 @@ class StopOnHitTests(unittest.TestCase):
                 resume=False,
                 worker_max_trials=None,
                 stop_on_hit=True,
+                flush_every=0,
+                flush_seconds=5.0,
             )
         self.assertIn("--stop-on-hit", command)
+        self.assertIn("--flush-every", command)
+        self.assertIn("--flush-seconds", command)
 
     def test_merge_marks_completed_on_hit(self):
         with tempfile.TemporaryDirectory() as tmp:
