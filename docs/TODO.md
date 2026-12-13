@@ -153,9 +153,9 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 - **验收**：吞吐高于单批最大值；命中、续跑、`max_trials` 与逐项一致。
 - **结果**（OpenCL 16 批 / Vulkan 8 批预取）：
   - OpenCL 完整 `walk` 3025 → **4030 M/s**，`enumerate` 2648–2927 →
-    2932–3756 M/s；GPU busy 90–96%，主机 CPU 约 7–10%。
+    3281–3877 M/s；GPU busy 90–96%，主机 CPU 约 7–10%。
   - Vulkan 完整 `walk` 2145 → **2569 M/s**，`enumerate` 1918–2014 →
-    2193–2378 M/s；GPU busy 74–98%。
+    2249–2465 M/s；GPU busy 74–98%。
   - 命中、`max_trials`、续跑语义均已验证。
 - **CPU+GPU 并行（负面结果）**：同一 APU 上 GPU-only 3817 M/s；
     +1/2/4/7 个 CPU worker 分别为 3801/3189/2718/3247 M/s。CPU 与 GPU 争
@@ -214,14 +214,14 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   - `index_scores_compact` 在 GPU 上归约批内最大值，未命中时不回传整批；
   - `UNROLL=4`、16 MiB 自动批量、优先级 40；
   - score 内核内做 per-workgroup max，第二个内核只归约 256 KB；
-  - 16 批预取；实测完整 `walk` 4030 M/s、`enumerate` 2932–3756 M/s；
+  - 16 批预取；实测完整 `walk` 4030 M/s、`enumerate` 3281–3877 M/s；
     GPU busy 90–96%，sclk 2.7 GHz。
 - **Vulkan（已完成）**：GLSL 内核 `native/vulkan/md5.comp` 经
   `glslangValidator` + `spirv-opt -O` 生成 SPIR-V，嵌入 C shim；
   C shim 管理实例/设备/管线/描述符/命令缓冲。
   - 每 work-item 8 个连续候选，`local_size=256`，8 MiB 自动批量；
   - 16 批预取；`index_scores_compact` 在 workgroup 内归约，C 侧只读 group_max；
-  - 实测完整 `walk` 2569 M/s、`enumerate` 2193–2378 M/s。
+  - 实测完整 `walk` 2569 M/s、`enumerate` 2249–2465 M/s。
 - **批间预取已完成**：OpenCL 使用 16 批、Vulkan 使用 8 批预取；OpenCL GPU busy
   90–96%。
 - **CPU+GPU 并行是负面结果**：同一 APU 上 CPU 与 GPU 争功耗/频率，

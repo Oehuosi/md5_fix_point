@@ -37,8 +37,8 @@ gcc 13.3.0；rustc 1.100.0。完整数据见 `artifacts/backends.json`。
 
 | 入口 | 模式 | python | native_c | native_rust | opencl | vulkan |
 |---|---|---:|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3756 M/s** | 2378 M/s |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2932 M/s** | 2193 M/s |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3877 M/s** | 2465 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **3281 M/s** | 2249 M/s |
 | `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **4030 M/s** | 2569 M/s |
 
 CPU 裸 `index_scores`（splitmix，10M）：C scalar 5.57 → multi-buffer 8.05 →

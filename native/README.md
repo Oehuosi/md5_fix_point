@@ -86,7 +86,7 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 （AVX-512），与裸评分基本同速。
 
 GPU（Radeon 780M）16 批预取后完整搜索：OpenCL `walk`/`enumerate` 约
-3.8/3.1–3.6 G/s；Vulkan `walk`/`enumerate` 约 2.3–2.5/2.1–2.3 G/s。
+4.0/3.3–3.9 G/s；Vulkan `walk`/`enumerate` 约 2.3–2.5/2.25–2.47 G/s。
 CPU+GPU 并行为负面结果（同一 APU 争功耗/频率）；剩余优化：ARM NEON/SVE、
 RISC-V RVV。
 
