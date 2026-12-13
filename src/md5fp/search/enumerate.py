@@ -198,63 +198,85 @@ def run_enumerate(
                     f"后端 {backend.name} 返回 {len(scores)} 个分数，期望 {size}"
                 )
 
-            hit_in_batch = False
-            for offset in range(size):
-                current = base + offset
-                score = scores[offset]
-
-                if score > best_score:
-                    text = texts[offset] if texts is not None else make_text(current)
-                    best_score = score
+            batch_best = max(scores)
+            if batch_best >= target_k:
+                hit_offset = next(
+                    offset for offset in range(size) if scores[offset] >= target_k
+                )
+                processed = hit_offset + 1
+                prefix_best = max(scores[:processed])
+                if prefix_best > best_score:
+                    best_score = prefix_best
+                    best_offset = scores.index(prefix_best)
+                    text = (
+                        texts[best_offset]
+                        if texts is not None
+                        else make_text(base + best_offset)
+                    )
                     best_input = text
                     best_digest = digest_hex(text.encode("ascii"))
 
-                index += 1
-                trials += 1
-                run_trials += 1
-
-                if score >= target_k:
-                    hit = True
-                    if result_writer is not None:
-                        text = texts[offset] if texts is not None else make_text(current)
-                        result_writer.write(
-                            {
-                                "kind": "prefix_hit",
-                                "target_k": config.target_k,
-                                "score": score,
-                                "input": text,
-                                "digest": digest_hex(text.encode("ascii")),
-                                "index": current,
-                                "mode": config.mode,
-                                "seed": config.seed,
-                                "batch_size": batch_size,
-                            }
-                        )
-                    hit_in_batch = True
-                    break
-
-                if (
-                    checkpoint is not None
-                    and checkpoint_every
-                    and run_trials % checkpoint_every == 0
-                ):
-                    state = {
-                        "kind": "enumerate",
-                        "config": config.to_dict(),
-                        "next_index": index,
-                        "trials": trials,
-                        "run_trials": run_trials,
-                        "best_score": best_score,
-                        "best_input": best_input,
-                        "best_digest": best_digest,
-                        "batch_size": batch_size,
-                    }
-                    checkpoint.save(state)
-                    if progress is not None:
-                        progress(state)
-
-            if hit_in_batch:
+                text = (
+                    texts[hit_offset]
+                    if texts is not None
+                    else make_text(base + hit_offset)
+                )
+                index = base + processed
+                trials += processed
+                run_trials += processed
+                hit = True
+                if result_writer is not None:
+                    result_writer.write(
+                        {
+                            "kind": "prefix_hit",
+                            "target_k": config.target_k,
+                            "score": scores[hit_offset],
+                            "input": text,
+                            "digest": digest_hex(text.encode("ascii")),
+                            "index": base + hit_offset,
+                            "mode": config.mode,
+                            "seed": config.seed,
+                            "batch_size": batch_size,
+                        }
+                    )
                 break
+
+            if batch_best > best_score:
+                best_score = batch_best
+                best_offset = scores.index(batch_best)
+                text = (
+                    texts[best_offset]
+                    if texts is not None
+                    else make_text(base + best_offset)
+                )
+                best_input = text
+                best_digest = digest_hex(text.encode("ascii"))
+
+            previous_run_trials = run_trials
+            index = base + size
+            trials += size
+            run_trials += size
+
+            if (
+                checkpoint is not None
+                and checkpoint_every
+                and previous_run_trials // checkpoint_every
+                != run_trials // checkpoint_every
+            ):
+                state = {
+                    "kind": "enumerate",
+                    "config": config.to_dict(),
+                    "next_index": index,
+                    "trials": trials,
+                    "run_trials": run_trials,
+                    "best_score": best_score,
+                    "best_input": best_input,
+                    "best_digest": best_digest,
+                    "batch_size": batch_size,
+                }
+                checkpoint.save(state)
+                if progress is not None:
+                    progress(state)
     else:
         while index < stop:
             text = make_text(index)
