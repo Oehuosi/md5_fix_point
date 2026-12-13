@@ -132,8 +132,8 @@
 |---|---|---|---|
 | CPU 标量 | Python (`hashlib`) | Phase 0 | ✅ |
 | CPU 标量 | C / C++ / Rust（`native_c` / `native_cpp` / `native_rust`） | Phase 2 | ✅ |
-| CPU 向量 | x86 AVX2 | Phase 3 | ⏳ |
-| CPU 向量 | x86 AVX-512 | Phase 3 | ⏳ |
+| CPU 向量 | x86 AVX2 | Phase 3 | ✅ |
+| CPU 向量 | x86 AVX-512 | Phase 3 | ✅ |
 | CPU 向量 | ARM NEON / SVE | Phase 3 | ⏳ |
 | CPU 向量 | RISC-V RVV | Phase 3 | ⏳ |
 | GPU | NVIDIA CUDA | Phase 4 | ⏳ |
@@ -164,7 +164,7 @@
 | P-0002 | 真实轨道抽样 | ✅ | — |
 | P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
 | P-0004 | 吞吐标定 | ✅（标定） | 完整 k=10/11 在部署机跑 ⏳ Phase 2 |
-| P-0005 | 多后端吞吐基准 | ✅（框架） | 每接一个后端填入 `artifacts/backends.json` ⏳ Phase 2+ |
+| P-0005 | 多后端吞吐基准 | ✅（x86 完成） | 每接一个后端填入 `artifacts/backends.json` ⏳ Phase 2+ |
 
 新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。
 

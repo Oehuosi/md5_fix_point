@@ -18,10 +18,11 @@
 - 提供统一的正确性对拍与吞吐基准（P-0005）；
 - 新增后端不需要改搜索层，只需实现一个类并注册。
 
-**非目标**
+**非目标（当前阶段）**
 
-- 本轮不实现具体的高性能后端（C/Rust/SIMD/GPU），只搭结构与接口；
-- 不追求一次就把搜索层改成批量流水线；批量化留到第一个向量化后端落地时接入。
+- 暂不实现 GPU / NPU 后端与跨机器协调；
+- 暂不做进程内 `CompositeBackend` 融合，单机并行先由进程级 `pool` 承担。
+  （x86 标量、multi-buffer、AVX2/AVX-512 与搜索层批量均已落地。）
 
 ## 2. 分层架构
 
@@ -171,7 +172,8 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 ### 6.2 `enumerate` / `orbit`（常规入口）
 
 - 通过 `get_backend(name)` 从注册表取实例；
-- 搜索循环只调用 `backend.digest_hex`，替换后端不需要改搜索代码；
+- 搜索循环按后端能力选择 `index_scores` / `score_many` / `digest_hex_many` /
+  `digest_hex`，替换后端不需要改搜索代码；
 - `--backend auto` 默认选择优先级最高的可用后端。
 
 ## 7. 后端矩阵与现状
@@ -180,7 +182,7 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 |---|---|---|
 | CPU 标量 | Python (`hashlib`) | **已实现** |
 | CPU 标量 | C / C++ / Rust | **已实现**（标量 + 批量 ABI） |
-| CPU 向量 | x86 AVX2 / AVX-512 | 计划 |
+| CPU 向量 | x86 AVX2 / AVX-512 | **已实现**（`index_scores`） |
 | CPU 向量 | ARM NEON / SVE | 计划 |
 | CPU 向量 | RISC-V RVV | 计划 |
 | GPU | NVIDIA CUDA | 计划 |

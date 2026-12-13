@@ -39,8 +39,10 @@
 - [~] 复现 $k=10$、$k=11$（P-0004）：吞吐标定已完成，完整搜索待部署机
 - [x] 结论整理进 `EXPERIMENTS.md`
 
-**实测吞吐**（开发机，AMD Ryzen 7 7840H）：单核 `counter` 1.94 M/s、
-8 物理核聚合 15.3 M/s。按此推算：$k=10$ 八核约 20 小时，$k=11$ 约 13 天。
+**实测吞吐**（开发机，AMD Ryzen 7 7840H）：纯 Python 单核 `counter` 1.94 M/s、
+8 物理核聚合 15.3 M/s；接入原生 AVX-512 后单核 `walk`/`enumerate` 约
+11.7–13.1 M/s，8 核约 100 M/s。按当前原生吞吐推算：$k=10$ 八核约 3 小时，
+$k=11$ 约 2 天，$k=12$ 约 1 个月。
 
 **验收**：P-0001 / P-0002 / P-0003 完成并给出与理论模型的定量对比（已完成）；
 P-0004 的完整搜索在 Phase 2 后放到部署机执行。
@@ -53,7 +55,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [x] `walk` 可插拔后端（默认单文件零依赖，`--backend` / `--backend-module`）
 - [x] `md5fp pool` 进程级多后端分片协调器（权重切区间、并发、合并、续跑）
 - [ ] 认证指纹（Phase 2）
-- [ ] 搜索层批量化（Phase 3）
+- [x] 搜索层批量化（Phase 3）
 - [ ] `CompositeBackend` 进程内多设备融合（Phase 3–4）
 - [ ] pool 自动权重 / 失败重分配 / 动态调度（Phase 3+）
 
@@ -124,7 +126,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 | 架构 | 标量 | 向量 | GPU | NPU / DSA | 现状 |
 |---|---|---|---|---|---|
-| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ⏳ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | 标量原生已接入 |
+| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ✅ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | 标量 + AVX2 + AVX-512 已接入 |
 | ARM64 | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
 | RISC-V | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
 
