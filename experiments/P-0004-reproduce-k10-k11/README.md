@@ -25,10 +25,10 @@
 - 单核与 16 进程（8 物理核）聚合；
 - 用微基准拆分各项开销。
 
-### 阶段二：完整搜索（待做，已可在开发机执行）
+### 阶段二：完整搜索（进行中）
 
 原生 `native_rust` AVX-512 单核实测约 13 M/s；8 worker pool 实测聚合约
-**91 M/s**；OpenCL/Rusticl（Radeon 780M）完整搜索约 **3.0 G/s**。
+**91 M/s**；OpenCL/Rusticl（Radeon 780M）完整搜索约 **4.0 G/s**。
 期望次数为 $16^k$，中位数约为期望的 0.69 倍：
 
 | 目标 | 期望次数 | 单核期望 | 8 worker 期望 | GPU 期望 | GPU 中位数 |
@@ -39,14 +39,15 @@
 | $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 13 天 | 9 天 |
 
 建议先用 OpenCL 跑 $k=10$ 验证"搜索 → 落盘 → 续跑"链路，再跑 $k=11$
-（Vulkan 当前约 2.15 G/s，可作为对比/兜底）：
+（Vulkan 当前约 2.6 G/s，可作为对比/兜底）：
 
 ```bash
 RUN=runs/P-0004-k10-$(date -u +%Y%m%dT%H%M%SZ)
-md5fp enumerate --k 10 --backend opencl --run-dir "$RUN"
+md5fp enumerate --k 10 --mode counter --backend opencl \
+  --max-trials 4398046511104 --run-dir "$RUN"
 
 # 中断后
-md5fp enumerate --k 10 --backend opencl --resume --run-dir "$RUN"
+md5fp enumerate --k 10 --mode counter --backend opencl --resume --run-dir "$RUN"
 ```
 
 `enumerate` 在首次命中时停止。若想在固定区间上做可复现的完整统计，可加
@@ -56,6 +57,33 @@ md5fp enumerate --k 10 --backend opencl --resume --run-dir "$RUN"
 md5fp pool --start 0 --end 1099511627776 --target-k 10 --stop-on-hit \
   --worker opencl:90 --worker native_rust:1 --run-dir runs/P-0004-k10-pool
 ```
+
+
+### k=10 结果（2026-12-13，已完成）
+
+```bash
+md5fp enumerate --k 10 --mode counter --backend opencl \
+  --max-trials 4398046511104 \
+  --run-dir runs/P-0004-k10-20261213T153857Z
+```
+
+| 项 | 值 |
+|---|---:|
+| 状态 | `hit` |
+| trials | 1,137,721,645,522 |
+| 命中 index | 1,137,721,645,521 |
+| 命中 input | `000000000000000000000108e57e99d1` |
+| digest | `0000000000321342ab078e41560c2268` |
+| score | 10 |
+| 耗时 | 288.75 s（4 分 49 秒） |
+| 实际吞吐 | 3.94 G/s |
+| trials / 期望 | 1.0348 |
+| `md5fp score` 复核 | score=10 |
+
+实际 trials 约为期望 $2^{40}$ 的 **1.03×**；比上限 $2^{42}$ 早很多命中。
+manifest 记录的提交为 `23f8f9a`，`runs/` 目录不提交，结果已整理进
+`artifacts/P-0004-results.json`。
+
 
 ## 阶段一实测结果（2026-12-11）
 
