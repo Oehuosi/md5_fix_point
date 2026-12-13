@@ -18,7 +18,7 @@
 - `pool --stop-on-hit` 与 worker 按时间 flush：已完成（8 worker 聚合约 91 M/s），
   k=8 / k=9 验证通过；
 - Phase 4 的 **OpenCL / Rusticl**（Radeon 780M）：已完成；完整 `walk`
-  约 1014 M/s、`enumerate` 853–968 M/s，GPU busy 80–86%；
+  约 3025 M/s、`enumerate` 2648–2927 M/s，GPU busy 76–84%；
 - 当前下一步：**Vulkan compute**（用户要求，排在 OpenCL 之后）；
   ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
 
@@ -46,9 +46,9 @@
 
 **实测吞吐**（开发机，AMD Ryzen 7 7840H + Radeon 780M）：纯 Python 单核
 `counter` 1.94 M/s、8 物理核聚合 15.3 M/s；原生 AVX-512 单核约 11.7–13.1 M/s，
-8 worker pool 聚合约 **91 M/s**；OpenCL/Rusticl 完整搜索约 **1.0 G/s**。
-按 GPU 吞吐推算（期望值）：$k=10$ 约 18 分钟，$k=11$ 约 5 小时，$k=12$ 约
-3.3 天，$k=13$ 约 52 天；中位数约为期望的 0.69 倍。
+8 worker pool 聚合约 **91 M/s**；OpenCL/Rusticl 完整搜索约 **3.0 G/s**。
+按 GPU 吞吐推算（期望值）：$k=10$ 约 6 分钟，$k=11$ 约 1.6 小时，$k=12$ 约
+1.1 天，$k=13$ 约 17 天；中位数约为期望的 0.69 倍。
 
 **验收**：P-0001 / P-0002 / P-0003 完成并给出与理论模型的定量对比（已完成）；
 P-0004 的完整搜索在 Phase 2 后放到部署机执行。

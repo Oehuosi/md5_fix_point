@@ -70,7 +70,7 @@
         "python": 0.88,
         "native_c": 11.59,
         "native_rust": 13.0,
-        "opencl": 853.0
+        "opencl": 2648.0
       }
     },
     "enumerate_counter": {
@@ -80,7 +80,7 @@
         "python": 1.95,
         "native_c": 11.56,
         "native_rust": 12.99,
-        "opencl": 968.2
+        "opencl": 2927.0
       }
     },
     "walk_counter": {
@@ -90,31 +90,32 @@
         "python": 1.91,
         "native_c": 11.66,
         "native_rust": 13.07,
-        "opencl": 1013.7
+        "opencl": 3025.0
       }
     },
-    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 在 Radeon 780M 上完整 walk 约 1.01 G/s、enumerate 约 0.85 G/s；GPU 满载时 radeontop busy 约 80%，sclk 2.7 GHz。批处理路径整批 bookkeeping，GPU 用 index_scores_compact 避免搬回整批分数。优先级：opencl(40) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 在 Radeon 780M 上完整 walk 约 3.0 G/s、enumerate 约 2.6–2.9 G/s；GPU 满载时 radeontop busy 约 76–84%，sclk 2.7 GHz。GPU 用 index_scores_compact：score 内核内做 per-workgroup max，主机只回传 256 个 uint。优先级：opencl(40) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
   "opencl": {
     "device": "AMD Radeon 780M Graphics (radeonsi, phoenix; Rusticl, OpenCL 3.0)",
     "priority": 40,
-    "preferred_batch_size": 2097152,
+    "preferred_batch_size": 16777216,
     "unroll": 4,
     "local_size": 64,
-    "index_scores": {
-      "counter_mhps": 1093.0,
-      "splitmix_mhps": 1468.4
+    "index_scores_full_readback": {
+      "counter_mhps": 489.4,
+      "splitmix_mhps": 451.0
     },
     "index_scores_compact": {
-      "counter_mhps": 938.9,
-      "splitmix_mhps": 939.5
+      "counter_mhps": 2531.3,
+      "splitmix_mhps": 2791.0
     },
     "full_search": {
-      "walk_counter_mhps": 1013.7,
-      "enumerate_splitmix_mhps": 853.0
+      "walk_counter_mhps": 3025.0,
+      "enumerate_counter_mhps": 2927.0,
+      "enumerate_splitmix_mhps": 2648.0
     },
-    "monitoring": "radeontop: gpu 80-86%, sclk 2.7 GHz; CPU 进程约 16-26%",
-    "note": "index_scores 返回 bytes；compact 变体在 GPU 端先归约批内最大值，只有命中才回传整批分数。2 MiB 批次最佳；UNROLL=4 最佳。"
+    "monitoring": "radeontop: gpu 76-84%, sclk 2.7 GHz; CPU 进程约 20%",
+    "note": "index_scores 返回 bytes；GPU 热路径用 index_scores_compact。score 内核在输出后做 workgroup 内归约，写 group_max（每 group 1 个 uint）；第二个内核只归约 256KB 的 group_max，不再重扫整批分数。16 MiB 批次、UNROLL=4、local=64 最佳；每 work-item 4 个候选。"
   },
   "pool": {
     "workers": 8,

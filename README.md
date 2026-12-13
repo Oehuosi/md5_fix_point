@@ -157,8 +157,8 @@ CPU 裸评分可达 **13.58 M/s**（Rust AVX-512），完整 `enumerate`/`walk` 
 
 OpenCL 后端用 ctypes 加载系统 `libOpenCL`，内核完成候选生成、MD5 与前缀比较，
 并用 `index_scores_compact` 在 GPU 端归约批内最大值。Radeon 780M 上完整
-`walk` 约 **1.01 G/s**、`enumerate` 约 **0.85–0.97 G/s**，相对 8 核 CPU
-聚合约 10×；满载时 GPU busy 约 80–86%，`sclk` 2.7 GHz。
+`walk` 约 **3.0 G/s**、`enumerate` 约 **2.6–2.9 G/s**，相对 8 核 CPU
+聚合约 30×；满载时 GPU busy 约 76–84%，`sclk` 2.7 GHz。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

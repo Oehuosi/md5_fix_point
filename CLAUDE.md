@@ -146,7 +146,7 @@ src/md5fp/
   `python native/build.py` 构建到 `native/build/`（已忽略，不提交）。
   单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
 - `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（优先用后端的
-  `preferred_batch_size`；CPU 原生 4096，OpenCL 2 MiB；否则逐项）；批量与
+  `preferred_batch_size`；CPU 原生 4096，OpenCL 16 MiB；否则逐项）；批量与
   逐项结果完全一致，检查点/状态记录实际 `batch_size`。批内 bookkeeping 整批
   完成（`max`/`index`，仅在命中时逐项扫描）。
   原生后端实现 `index_scores`：直接对索引区间完成 splitmix/counter 生成 →
@@ -158,8 +158,8 @@ src/md5fp/
   `enumerate`/`walk` 约 13 M/s，与裸评分基本同速。
 - OpenCL 后端（`opencl`）用 ctypes 加载系统 `libOpenCL`，内核完成
   counter/splitmix → MD5 → 前缀比较；`index_scores` 返回 `bytes`，
-  `UNROLL=4`、2 MiB 批量。Radeon 780M 上完整 `walk` 约 1.01 G/s、
-  `enumerate` 约 0.85–0.97 G/s。`digest_hex` 仍委托 hashlib，GPU 热路径用
+  `UNROLL=4`、16 MiB 批量；score 内核内做 per-workgroup max。Radeon 780M 上
+  完整 `walk` 约 3.0 G/s、`enumerate` 约 2.6–2.9 G/s。`digest_hex` 仍委托 hashlib，GPU 热路径用
   `md5fp bench --index-trials` 测。
   优先级：`opencl`(40) > `native_rust`(30) > `native_c`(20) >
   `native_cpp`(15) > `python`(0)。

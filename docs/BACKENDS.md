@@ -110,7 +110,7 @@ ASCII 版本（便于纯文本环境阅读）：
 | `digest_hex_many(batch)` | 方法 | 批量摘要，默认逐项循环；向量化后端覆写 |
 | `score_many(texts, k)` | 方法 | 批量算公共前缀分数；GPU 后端可把生成/摘要/比较融合 |
 | `supports_index_scores` | 类属性 | 是否实现索引区间直接评分 |
-| `preferred_batch_size` | 类属性 | 自动批量提示；GPU 默认 2 MiB，CPU 为 `None` |
+| `preferred_batch_size` | 类属性 | 自动批量提示；GPU 默认 16 MiB，CPU 为 `None` |
 | `index_scores(start, count, mode, seed)` | 方法 | 可选：直接对索引区间完成"生成→摘要→比较"；可返回 `list[int]` 或 `bytes` |
 | `supports_index_scores_compact` | 类属性 | 是否实现 GPU 批内最大值归约 |
 | `index_scores_compact(start, count, mode, seed, target_k)` | 方法 | 可选：返回 `(batch_max, scores)`；未命中时 `scores=None` |
@@ -147,7 +147,7 @@ ASCII 版本（便于纯文本环境阅读）：
 
 默认实现都以 `digest_hex` 为原子操作，行为与逐项调用完全一致。
 **`enumerate` 与 `walk` 已支持按批消费**：`--batch-size 0` 自动选择
-（优先使用后端的 `preferred_batch_size`；CPU 原生为 4096，OpenCL 为 2 MiB；
+（优先使用后端的 `preferred_batch_size`；CPU 原生为 4096，OpenCL 为 16 MiB；
 否则逐项）；批量与逐项在 `trials`、`next_index`、`best_*`、`hit` 上完全一致
 （有测试覆盖）。批内 bookkeeping 是整批完成的（`max(scores)`/`scores.index`，
 只在整批存在命中时才逐项扫描），不再对每个候选执行 Python 循环。
@@ -238,16 +238,16 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 | 入口 | 模式 | python | native_rust | native_c | opencl (780M) |
 |---|---|---:|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **853.0 M/s** |
-| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **968.2 M/s** |
-| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **1013.7 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **2648 M/s** |
+| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **2927 M/s** |
+| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **3025 M/s** |
 
 结论：
 
 - 整批 bookkeeping 消除了 Python 逐项循环；CPU 完整搜索已接近裸
   `index_scores`（13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
-- OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **0.85–1.0 G/s**，
-  相对 8 核 CPU 聚合约 10×；
+- OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **2.6–3.0 G/s**，
+  相对 8 核 CPU 聚合约 30×；
 - 优先级按实测调整：`opencl`(40) > `native_rust`(30) > `native_c`(20) >
   `native_cpp`(15) > `python`(0)；
 - Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
@@ -265,7 +265,7 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 - `index_scores_compact` 追加一个 256 线程的归约内核求批内最大值，
   未命中时不回传整批分数；
 - 每个 work-item 处理 `UNROLL=4` 个连续索引，提供指令级并行；
-- 自动批量 2 MiB；设备选择可用 `MD5FP_OPENCL_DEVICE` 指定序号；
+- 自动批量 16 MiB；设备选择可用 `MD5FP_OPENCL_DEVICE` 指定序号；
 - `digest_hex`/`digest_hex_many` 仍用 hashlib（正确性参考），
   `md5fp bench --index-trials` 单独测 GPU 热路径。
 
@@ -273,12 +273,16 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 | 指标 | counter | splitmix |
 |---|---:|---:|
-| 裸 `index_scores`（1 MiB 批次） | 1093 M/s | 1468 M/s |
-| `index_scores_compact`（1 MiB 批次） | 939 M/s | 939 M/s |
-| 完整 `walk` / `enumerate` | 1014 M/s | 853 M/s |
+| 裸 `index_scores`（16 MiB 批次，含整批回传） | 489 M/s | 451 M/s |
+| `index_scores_compact`（16 MiB 批次） | 2531 M/s | 2791 M/s |
+| 完整 `walk` / `enumerate` | 3025 M/s | 2648–2927 M/s |
 
-监控（`radeontop`）：完整搜索时 GPU busy 约 80–86%，`sclk` 2.7 GHz，
-主机进程 CPU 约 16–26%。`UNROLL=4`、2 MiB 批次是当前最优组合。
+监控（`radeontop`）：完整搜索时 GPU busy 约 76–84%，`sclk` 2.7 GHz，
+主机进程 CPU 约 20%。`UNROLL=4`、16 MiB 批次是当前最优组合。
+
+归约优化：score 内核在写分数后做 workgroup 内归约，每个 group 写 1 个
+uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此前直接
+重扫整批 16 MiB 分数会让归约占掉约 20% 的时间。
 
 ## 8. 目录结构
 
