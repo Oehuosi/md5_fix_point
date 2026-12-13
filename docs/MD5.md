@@ -235,7 +235,7 @@ H=\{0\text{–}9,a\text{–}f\}^{32},\qquad |H|=16^{32}=2^{128}
 $$
 
 $$
-f:H\to H,\qquad f(x)=\operatorname{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
+f:H\to H,\qquad f(x)=\mathrm{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
 $$
 
 注意 $f$ 哈希的是 **32 字节的 ASCII 文本**，不是把它解码成 16 字节。
