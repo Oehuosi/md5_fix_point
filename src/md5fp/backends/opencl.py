@@ -59,6 +59,7 @@ cl_mem = ctypes.c_void_p
 
 _LOCAL_SIZE = 64
 _REDUCE_LOCAL = 256
+_REDUCE_GROUPS = 256
 
 # ---- 内核 ----------------------------------------------------------------
 
@@ -102,7 +103,8 @@ __kernel void md5fp_index_scores(
     ulong start_lo,
     ulong seed,
     uint mode,
-    ulong count)
+    ulong count,
+    __global uint *group_max)
 {
     ulong base = (ulong)get_global_id(0) * (ulong)UNROLL;
 
@@ -426,6 +428,7 @@ for (int u = 0; u < UNROLL; ++u) {
     STEP(I, B[u], C[u], D[u], A[u], m[u * 16 + 9], 0xeb86d391u, 21);
 }
 
+    uint item_max = 0u;
 #pragma unroll
     for (int u = 0; u < UNROLL; ++u) {
         ulong idx = base + (ulong)u;
@@ -463,36 +466,20 @@ for (int u = 0; u < UNROLL; ++u) {
             score++;
         }
         out[idx] = score;
-    }
-}
-"""
-
-_REDUCE_KERNEL = r"""
-#define REDUCE_LOCAL 256
-
-__kernel void md5fp_max_u8(
-    __global const uchar *scores,
-    ulong count,
-    __global uint *max_out)
-{
-    uint lid = (uint)get_local_id(0);
-    uint lsize = (uint)get_local_size(0);
-    uint gid = (uint)get_global_id(0);
-    __local uint scratch[REDUCE_LOCAL];
-
-    uint local_max = 0u;
-    for (ulong i = gid; i < count; i += (ulong)get_global_size(0)) {
-        uint v = (uint)scores[i];
-        if (v > local_max) {
-            local_max = v;
+        if (score > item_max) {
+            item_max = score;
         }
     }
-    scratch[lid] = local_max;
-    barrier(CLK_LOCAL_MEM_FENCE);
 
-    for (uint stride = lsize >> 1; stride > 0u; stride >>= 1) {
-        if (lid < stride) {
-            uint other = scratch[lid + stride];
+    // 每个 workgroup 归约出一个最大值，避免主机/第二个内核重扫整批分数。
+    __local uint scratch[SCORE_LOCAL];
+    uint lid = (uint)get_local_id(0);
+    uint lsize = (uint)get_local_size(0);
+    scratch[lid] = item_max;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint step = lsize >> 1; step > 0u; step >>= 1) {
+        if (lid < step) {
+            uint other = scratch[lid + step];
             if (other > scratch[lid]) {
                 scratch[lid] = other;
             }
@@ -500,7 +487,48 @@ __kernel void md5fp_max_u8(
         barrier(CLK_LOCAL_MEM_FENCE);
     }
     if (lid == 0u) {
-        max_out[0] = scratch[0];
+        group_max[get_group_id(0)] = scratch[0];
+    }
+}
+"""
+
+_REDUCE_KERNEL = r"""
+#define REDUCE_LOCAL 256
+
+// 多 workgroup 归约：输入是 score 内核写出的 per-group 最大值（uint）。
+__kernel void md5fp_max_u32(
+    __global const uint *values,
+    ulong count,
+    __global uint *group_max)
+{
+    uint lid = (uint)get_local_id(0);
+    uint lsize = (uint)get_local_size(0);
+    uint group = (uint)get_group_id(0);
+    ulong gid = (ulong)get_global_id(0);
+    ulong stride = (ulong)get_global_size(0);
+    __local uint scratch[REDUCE_LOCAL];
+
+    uint local_max = 0u;
+    for (ulong i = gid; i < count; i += stride) {
+        uint v = values[i];
+        if (v > local_max) {
+            local_max = v;
+        }
+    }
+    scratch[lid] = local_max;
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (uint step = lsize >> 1; step > 0u; step >>= 1) {
+        if (lid < step) {
+            uint other = scratch[lid + step];
+            if (other > scratch[lid]) {
+                scratch[lid] = other;
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (lid == 0u) {
+        group_max[group] = scratch[0];
     }
 }
 """
@@ -746,7 +774,7 @@ class OpenCLBackend(Backend):
     supports_batch = False
     supports_index_scores = True
     supports_index_scores_compact = True
-    preferred_batch_size = 1 << 21
+    preferred_batch_size = 1 << 24
 
     @classmethod
     def is_available(cls) -> bool:
@@ -786,8 +814,15 @@ class OpenCLBackend(Backend):
             self._unroll = max(1, int(os.environ.get("MD5FP_OPENCL_UNROLL", "4")))
         except ValueError:
             self._unroll = 4
+        try:
+            self._local_size = max(1, int(os.environ.get("MD5FP_OPENCL_LOCAL", "64")))
+        except ValueError:
+            self._local_size = 64
         source = (
-            f"#define UNROLL {self._unroll}\n" + _KERNEL_TEMPLATE + _REDUCE_KERNEL
+            f"#define UNROLL {self._unroll}\n"
+            f"#define SCORE_LOCAL {self._local_size}\n"
+            + _KERNEL_TEMPLATE
+            + _REDUCE_KERNEL
         ).encode("utf-8")
         source_ptr = ctypes.c_char_p(source)
         source_len = ctypes.c_size_t(len(source))
@@ -819,9 +854,9 @@ class OpenCLBackend(Backend):
         )
         _check(self._lib, err.value, "clCreateKernel")
         self._reduce_kernel = self._lib.clCreateKernel(
-            self._program, b"md5fp_max_u8", ctypes.byref(err)
+            self._program, b"md5fp_max_u32", ctypes.byref(err)
         )
-        _check(self._lib, err.value, "clCreateKernel(md5fp_max_u8)")
+        _check(self._lib, err.value, "clCreateKernel(md5fp_max_u32)")
 
     def _build_log(self) -> str:
         size = ctypes.c_size_t()
@@ -862,18 +897,29 @@ class OpenCLBackend(Backend):
             raise ValueError(f"未知枚举模式 {mode!r}（可选：counter、splitmix）")
         return count, start_index, mode_id
 
-    def _enqueue_scores(self, buffer, start_index: int, count: int, mode_id: int, seed: int) -> None:
+    def _groups_for(self, count: int) -> int:
+        work_items = (count + self._unroll - 1) // self._unroll
+        return (work_items + self._local_size - 1) // self._local_size
+
+    def _enqueue_scores(
+        self,
+        buffer,
+        group_max,
+        start_index: int,
+        count: int,
+        mode_id: int,
+        seed: int,
+    ) -> None:
         self._set_arg_ulong(self._kernel, 1, (start_index >> 64) & _MASK64)
         self._set_arg_ulong(self._kernel, 2, start_index & _MASK64)
         self._set_arg_ulong(self._kernel, 3, seed & _MASK64)
         self._set_arg_uint(self._kernel, 4, mode_id)
         self._set_arg_ulong(self._kernel, 5, count)
         self._set_arg_mem(self._kernel, 0, buffer)
+        self._set_arg_mem(self._kernel, 6, group_max)
 
-        local = ctypes.c_size_t(_LOCAL_SIZE)
-        work_items = (count + self._unroll - 1) // self._unroll
-        rounded = ((work_items + _LOCAL_SIZE - 1) // _LOCAL_SIZE) * _LOCAL_SIZE
-        global_size = ctypes.c_size_t(rounded)
+        local = ctypes.c_size_t(self._local_size)
+        global_size = ctypes.c_size_t(self._groups_for(count) * self._local_size)
         _check(
             self._lib,
             self._lib.clEnqueueNDRangeKernel(
@@ -898,6 +944,7 @@ class OpenCLBackend(Backend):
             return b""
 
         out = (ctypes.c_ubyte * count)()
+        groups = self._groups_for(count)
         err = cl_int()
         buffer = self._lib.clCreateBuffer(
             self._context,
@@ -907,9 +954,19 @@ class OpenCLBackend(Backend):
             ctypes.byref(err),
         )
         _check(self._lib, err.value, "clCreateBuffer")
+        group_buffer = self._lib.clCreateBuffer(
+            self._context,
+            CL_MEM_READ_WRITE,
+            ctypes.c_size_t(groups * ctypes.sizeof(cl_uint)),
+            None,
+            ctypes.byref(err),
+        )
+        _check(self._lib, err.value, "clCreateBuffer(group_max)")
         try:
             with self._lock:
-                self._enqueue_scores(buffer, start_index, count, mode_id, seed)
+                self._enqueue_scores(
+                    buffer, group_buffer, start_index, count, mode_id, seed
+                )
                 _check(
                     self._lib,
                     self._lib.clEnqueueReadBuffer(
@@ -927,6 +984,7 @@ class OpenCLBackend(Backend):
                 )
                 _check(self._lib, self._lib.clFinish(self._queue), "clFinish")
         finally:
+            self._lib.clReleaseMemObject(group_buffer)
             self._lib.clReleaseMemObject(buffer)
         # bytes 与 list[int] 在 max/index/len/切片上行为一致，但转换在 C 层完成，
         # 1 MiB 批次约 1 ms；list(out) 会退化为逐元素 Python 构造（约 50 ms）。
@@ -948,7 +1006,8 @@ class OpenCLBackend(Backend):
             return 0, b""
 
         out = (ctypes.c_ubyte * count)()
-        max_value = cl_uint(0)
+        groups = self._groups_for(count)
+        max_values = (cl_uint * _REDUCE_GROUPS)()
         err = cl_int()
         scores_buffer = self._lib.clCreateBuffer(
             self._context,
@@ -958,10 +1017,18 @@ class OpenCLBackend(Backend):
             ctypes.byref(err),
         )
         _check(self._lib, err.value, "clCreateBuffer")
+        group_buffer = self._lib.clCreateBuffer(
+            self._context,
+            CL_MEM_READ_WRITE,
+            ctypes.c_size_t(groups * ctypes.sizeof(cl_uint)),
+            None,
+            ctypes.byref(err),
+        )
+        _check(self._lib, err.value, "clCreateBuffer(group_max)")
         max_buffer = self._lib.clCreateBuffer(
             self._context,
             CL_MEM_READ_WRITE,
-            ctypes.c_size_t(ctypes.sizeof(max_value)),
+            ctypes.c_size_t(ctypes.sizeof(max_values)),
             None,
             ctypes.byref(err),
         )
@@ -969,13 +1036,14 @@ class OpenCLBackend(Backend):
         try:
             with self._lock:
                 self._enqueue_scores(
-                    scores_buffer, start_index, count, mode_id, seed
+                    scores_buffer, group_buffer, start_index, count, mode_id, seed
                 )
 
-                self._set_arg_mem(self._reduce_kernel, 0, scores_buffer)
-                self._set_arg_ulong(self._reduce_kernel, 1, count)
+                self._set_arg_mem(self._reduce_kernel, 0, group_buffer)
+                self._set_arg_ulong(self._reduce_kernel, 1, groups)
                 self._set_arg_mem(self._reduce_kernel, 2, max_buffer)
-                size = ctypes.c_size_t(_REDUCE_LOCAL)
+                local = ctypes.c_size_t(_REDUCE_LOCAL)
+                global_size = ctypes.c_size_t(_REDUCE_GROUPS * _REDUCE_LOCAL)
                 _check(
                     self._lib,
                     self._lib.clEnqueueNDRangeKernel(
@@ -983,8 +1051,8 @@ class OpenCLBackend(Backend):
                         self._reduce_kernel,
                         1,
                         None,
-                        ctypes.byref(size),
-                        ctypes.byref(size),
+                        ctypes.byref(global_size),
+                        ctypes.byref(local),
                         0,
                         None,
                         None,
@@ -998,15 +1066,15 @@ class OpenCLBackend(Backend):
                         max_buffer,
                         CL_TRUE,
                         0,
-                        ctypes.c_size_t(ctypes.sizeof(max_value)),
-                        ctypes.byref(max_value),
+                        ctypes.c_size_t(ctypes.sizeof(max_values)),
+                        max_values,
                         0,
                         None,
                         None,
                     ),
                     "clEnqueueReadBuffer(max)",
                 )
-                batch_max = int(max_value.value)
+                batch_max = max(int(value) for value in max_values)
                 if batch_max >= target_k:
                     _check(
                         self._lib,
@@ -1026,6 +1094,7 @@ class OpenCLBackend(Backend):
                 _check(self._lib, self._lib.clFinish(self._queue), "clFinish")
         finally:
             self._lib.clReleaseMemObject(max_buffer)
+            self._lib.clReleaseMemObject(group_buffer)
             self._lib.clReleaseMemObject(scores_buffer)
 
         if batch_max < target_k:
