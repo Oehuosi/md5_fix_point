@@ -3,13 +3,20 @@
 长期目标：把 MD5 自引用结构的研究做成一套**跨架构、可复现、社区可参与**的基础设施，
 在把 $k$ 位自匹配纪录逐步往外推的同时，积累关于"MD5 到底像不像随机函数"的证据。
 
-原则：**先跑通，再优化；先可复现，再求快。**
+原则：**先跑通，再优化；先可复现，再求快；文档始终与仓库实际状态一致。**
+
+**当前进度（2026-12-13）**
+
+- Phase 0 骨架与链路：已完成；
+- Phase 1 实验：P-0001 / P-0002 / P-0003 完成，P-0004 吞吐标定完成；
+- 多后端框架骨架与 `md5fp pool` 进程级协调器：已完成；
+- 当前进入 **Phase 2：高性能标量后端**。
 
 ---
 
 ## 阶段划分
 
-### Phase 0 —— 骨架与链路（当前）
+### Phase 0 —— 骨架与链路（已完成）
 
 - [x] 理论文档（`THEORY.md`）、既有工作（`PRIOR_ART.md`）、实验日志（`EXPERIMENTS.md`）
 - [x] 核心库：`core` / `backends` / `search` / `checkpoint` / `results` / `cli`
@@ -17,64 +24,92 @@
 - [x] 纯 Python 后端，零运行时依赖
 - [x] 单元测试（`python -m unittest discover -s tests -t .`）
 
-**验收**：`md5fp self-check` 通过；断点续跑与一次性运行结果一致（已有测试覆盖）。
+**验收**：`md5fp self-check` 通过；断点续跑与一次性运行结果一致。
 
-### Phase 1 —— 纯 Python 验证与小规模实验
+### Phase 1 —— 纯 Python 验证与小规模实验（大部分完成）
 
-- [ ] 截断映射全图统计（P-0001，$d=5,6,7$）
-- [ ] 复现 $k=10$、$k=11$（P-0004）
-- [ ] 前缀分数分布检验（P-0003）
-- [ ] 把结论整理进 `EXPERIMENTS.md`
+- [x] 截断映射全图统计（P-0001，$d=5,6,7$，prefix/suffix/pad-to-32，含 $K=100$ 随机对照）
+- [x] 真实轨道抽样（P-0002）
+- [x] 前缀分数分布检验（P-0003）
+- [~] 复现 $k=10$、$k=11$（P-0004）：吞吐标定已完成，完整搜索待部署机
+- [x] 结论整理进 `EXPERIMENTS.md`
 
-**验收**：至少完成 P-0001 与 P-0004，并给出与理论模型的定量对比。
+**实测吞吐**（开发机，AMD Ryzen 7 7840H）：单核 `counter` 1.94 M/s、
+8 物理核聚合 15.3 M/s。按此推算：$k=10$ 八核约 20 小时，$k=11$ 约 13 天。
 
-**预期**：Python 吞吐约 2–5 MH/s/核；$k=10$ 可在数小时内完成，$k=11$ 需数天。
+**验收**：P-0001 / P-0002 / P-0003 完成并给出与理论模型的定量对比（已完成）；
+P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
-### Phase 2 —— 高性能标量后端
+### Phase 1.5 —— 多后端框架（横切，骨架已完成）
+
+- [x] `Backend` 契约：`digest_hex` / 批量 / `validate` / 能力声明 / `info`
+- [x] 注册表与 `auto` 确定性选择
+- [x] `md5fp bench`（P-0005 框架：正确性对拍 + 单条/批量吞吐）
+- [x] `walk` 可插拔后端（默认单文件零依赖，`--backend` / `--backend-module`）
+- [x] `md5fp pool` 进程级多后端分片协调器（权重切区间、并发、合并、续跑）
+- [ ] 认证指纹（Phase 2）
+- [ ] 搜索层批量化（Phase 3）
+- [ ] `CompositeBackend` 进程内多设备融合（Phase 3–4）
+- [ ] pool 自动权重 / 失败重分配 / 动态调度（Phase 3+）
+
+设计与待办见 [`BACKENDS.md`](BACKENDS.md)、[`TODO.md`](TODO.md)。
+
+### Phase 2 —— 高性能标量后端（当前）
 
 - [ ] C 或 Rust 实现 MD5 核心循环，暴露与 `Backend` 相同的接口
-- [ ] 多进程 / 多线程调度，按索引分片、天然可续跑
-- [ ] 与 Python 后端逐字节一致性测试（golden reference）
+- [x] 多进程 / 多线程调度：`md5fp pool` 已提供进程级分片与协调
+- [ ] 新后端与 Python 后端逐字节一致性测试（框架已有 `validate()`）
+- [ ] 用 `md5fp bench` 填充 `artifacts/backends.json`
+- [ ] 认证指纹写入 manifest
 
 **验收**：同硬件下单核吞吐提升 ≥10×；结果与 Python 后端完全一致。
 
-### Phase 3 —— CPU 向量指令
+### Phase 3 —— CPU 向量指令与批量化
 
 - [ ] x86 AVX2 / AVX-512
-- [ ] ARM NEON
+- [ ] ARM NEON / SVE
 - [ ] RISC-V RVV
 - [ ] 运行时 CPU 特性探测，自动选择最快实现
+- [ ] 搜索层按批消费 `Backend.score_many`（检查点水位线）
+- [ ] `CompositeBackend`：单进程内融合 CPU 进程池与 GPU
 
-**验收**：各架构上向量后端相对标量后端有可测量的提升；在 ARM 与 RISC-V 实机验证。
+**验收**：各架构上向量后端相对标量后端有可测量提升；批量化结果与逐项一致。
 
 ### Phase 4 —— GPU 后端
 
 - [ ] NVIDIA（CUDA）
 - [ ] AMD（HIP / ROCm）
-- [ ] 移动端 / 集显（OpenCL：Mali、Intel 核显等）
+- [ ] Intel（oneAPI / SYCL）
+- [ ] OpenCL（AMD / Intel 核显 / ARM Mali）
+- [ ] Vulkan compute（跨厂商兜底，可选）
+- [ ] 单机多设备并行（`CompositeBackend` 或 pool 组合）
 
 **验收**：单卡吞吐达到 10–100 GH/s 量级；结果一致性测试通过。
 
-### Phase 5 —— 分布式与社区
+### Phase 5 —— 分布式、社区与 NPU
 
-- [ ] 工作分片协议、结果合并、去重
+- [ ] 跨机器 pool 协调（共享文件或轻量网络协议）
 - [ ] 可公开复现的纪录提交流程
 - [ ] 英文文档，面向社区
+- [ ] NPU / DSA 后端（Intel NPU、AMD XDNA、Qualcomm Hexagon、Apple ANE 等）
 
-**验收**：外部贡献者能按文档复现一条纪录并以同样格式提交。
+**验收**：外部贡献者能按文档复现一条纪录并以同样格式提交；
+至少一个 NPU/DSA 后端完成正确性对拍与可行性评估。
 
 ---
 
 ## 后端矩阵
 
-| 架构 | 标量 | 向量 | GPU | 现状 |
-|---|---|---|---|---|
-| x86-64 | Python → C/Rust | AVX2 / AVX-512 | Intel/AMD 集显（OpenCL） | Python 可用 |
-| ARM64 | Python → C/Rust | NEON | Mali（OpenCL） | Python 可用 |
-| RISC-V | Python → C/Rust | RVV | — | Python 可用（CPython 层面） |
+| 架构 | 标量 | 向量 | GPU | NPU / DSA | 现状 |
+|---|---|---|---|---|---|
+| x86-64 | Python ✅ → C/Rust ⏳ | AVX2 / AVX-512 ⏳ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | Python + pool 可用 |
+| ARM64 | Python ✅ → C/Rust ⏳ | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
+| RISC-V | Python ✅ → C/Rust ⏳ | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
 
-初版在所有架构上都靠 CPython + `hashlib` 运行，因此**"支持多架构"在 Phase 0–1 就已成立**，
-后续是逐层替换为更快的实现。
+图例：✅ 已实现 · ⏳ 计划 · 💤 远期。
+
+初版在所有架构上都靠 CPython + `hashlib` 运行；多后端框架与进程级 pool 已经就位，
+后续是按矩阵逐层接入更快的实现。
 
 ## 设计约束（贯穿所有阶段）
 
@@ -84,3 +119,15 @@
 4. **算力无关**：核心逻辑不依赖特定硬件；后端只是可替换实现。
 5. **结构化落盘**：结果一律 JSONL，便于分析和整理进文档。
 6. **负面结果必记录**：见 `EXPERIMENTS.md`。
+7. **文档同步**：功能、接口、阶段或实验状态变化时，同步更新对应文档与
+   `TODO.md` 的状态，不允许文档落后于仓库实际状态。
+
+## 文档维护
+
+| 变更类型 | 必须同步 |
+|---|---|
+| 新增/修改后端 | `BACKENDS.md`、`TODO.md`、`artifacts/backends.json` |
+| 新增/修改 CLI 或入口 | `README.md`、`CLAUDE.md`、`WALK.md`（如涉及 walk） |
+| 新增实验或结论 | `EXPERIMENTS.md`、`experiments/<编号>/README.md`、`TODO.md` |
+| 阶段/优先级调整 | 本文、`TODO.md` |
+| 理论数值变化 | `THEORY.md`、`README.md` 结论表、`EXPERIMENTS.md` |
