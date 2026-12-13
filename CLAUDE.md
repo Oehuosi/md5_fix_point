@@ -144,7 +144,11 @@ src/md5fp/
 - 原生标量后端在 `native/`（C/C++/Rust 共享一个 C ABI），用
   `python native/build.py` 构建到 `native/build/`（已忽略，不提交）。
   单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
-  搜索层/`walk` 批量化是 `docs/TODO.md §1.4` 的当前优先项。
+- `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（支持批量的后端用
+  4096，否则逐项）；批量与逐项结果完全一致，检查点/状态记录实际 `batch_size`。
+  原生后端提供融合批量评分（C/Rust 内完成 MD5 + 前缀比较）。
+  `counter` 模式下 `native_rust` 约 1.5× 于 `python`；`splitmix` 的候选生成
+  仍是 Python 瓶颈（`docs/TODO.md §1.4`）。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
   `md5fp pool` 已实现进程级协调：按权重切区间、并发运行 walk 子进程、

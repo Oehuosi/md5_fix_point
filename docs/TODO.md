@@ -54,18 +54,27 @@
   错误降级、结果确定性。
 - **阶段**：Phase 3–4。
 
-### 1.4 搜索层与 `walk` 批量化（当前优先）
+### 1.4 搜索层与 `walk` 批量化（已完成）
 
 - **做什么**：让 `run_enumerate` 与 `walk` 按批消费 `Backend.score_many` /
   `digest_hex_many`，而不是逐项调用。
-- **为什么现在做**：原生标量单调用受 ctypes FFI 与朴素实现限制，低于 hashlib；
-  批量 ABI 下 Rust 已略高于 hashlib。批量化是让原生后端真正加速的前提。
 - **怎么做**：以 `batch_size` 为单位生成候选、取回分数；逐项更新 best/hit；
-  检查点只推进"连续完成"的最低 index（水位线），避免续跑出现空洞。
-  `walk` 保持单文件零依赖，批量只在后端支持时启用（默认 1）。
-- **验收**：与逐项模式在 `trials`、`next_index`、`best_*`、`hit` 上完全一致；
-  现有测试全部保持通过；`native_rust` 在 `enumerate`/`walk` 上快于 `python`。
-- **阶段**：Phase 3（当前优先项）。
+  `batch_size=0` 自动（支持批量的后端用 4096，否则逐项）。
+  `walk` 保持单文件零依赖，批量只在后端支持时启用。
+- **验收**：与逐项模式在 `trials`、`next_index`、`best_*`、`hit` 上完全一致
+  （已加测试）；`native_rust` 在 `enumerate`/`walk` 上快于 `python`。
+- **阶段**：Phase 3（已完成）。
+
+**结果**（本机，见 `artifacts/backends.json`）：
+
+| 入口 | 模式 | python | native_rust |
+|---|---|---:|---:|
+| `enumerate` | counter | 1.978 M/s | **2.961 M/s** |
+| `enumerate` | splitmix | 0.847 M/s | 1.081 M/s |
+| `walk` | counter | 1.695 M/s | **1.966 M/s** |
+
+**后续**：`splitmix` 的候选生成仍在 Python，成为瓶颈；可考虑把
+splitmix/counter 生成也下沉到原生，或在 native 搜索中默认推荐 `counter`。
 
 ### 1.4.1 标量核心优化
 

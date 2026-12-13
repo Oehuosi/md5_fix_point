@@ -11,7 +11,10 @@
 - Phase 1 实验：P-0001 / P-0002 / P-0003 完成，P-0004 吞吐标定完成；
 - 多后端框架骨架与 `md5fp pool` 进程级协调器：已完成；
 - Phase 2 的 C/C++/Rust **标量后端与批量 ABI**：已完成；
-- 当前下一步：Phase 3 的**搜索层批量化**与 SIMD（解锁原生后端吞吐）。
+- Phase 3 的**搜索层 / walk 批量化**：已完成（counter 模式下 native_rust
+  约 1.5× 于 python）；
+- 当前下一步：Phase 3 的 **multi-buffer 标量优化与 SIMD**
+  （尤其是 splitmix 候选生成与 walk 热循环）。
 
 ---
 
@@ -83,7 +86,8 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [ ] ARM NEON / SVE
 - [ ] RISC-V RVV
 - [ ] 运行时 CPU 特性探测，自动选择最快实现
-- [ ] 搜索层按批消费 `Backend.score_many`（检查点水位线）
+- [x] 搜索层与 `walk` 按批消费 `Backend.score_many` / `digest_hex_many`
+- [ ] splitmix 候选生成下沉到原生（当前 Python 生成是瓶颈）
 - [ ] `CompositeBackend`：单进程内融合 CPU 进程池与 GPU
 
 **验收**：各架构上向量后端相对标量后端有可测量提升；批量化结果与逐项一致。

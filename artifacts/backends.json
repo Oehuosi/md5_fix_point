@@ -43,5 +43,36 @@
       "batch_mhps": 3.157
     }
   ],
-  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层目前逐项调用后端，批量化在 Phase 3。"
+  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层目前逐项调用后端，批量化在 Phase 3。",
+  "search": {
+    "enumerate_counter": {
+      "trials": 5000000,
+      "mode": "counter",
+      "mhps": {
+        "python": 1.978,
+        "native_c": 2.799,
+        "native_cpp": 2.793,
+        "native_rust": 2.961
+      }
+    },
+    "enumerate_splitmix": {
+      "trials": 2000000,
+      "mode": "splitmix",
+      "mhps": {
+        "python": 0.847,
+        "native_c": 1.082,
+        "native_cpp": 1.082,
+        "native_rust": 1.081
+      }
+    },
+    "walk_counter": {
+      "trials": 5000000,
+      "mode": "counter",
+      "mhps": {
+        "python": 1.695,
+        "native_rust": 1.966
+      }
+    },
+    "notes": "搜索层批量化后，counter 模式下 native_rust 约 1.5× 于 python；splitmix 的候选生成（Python 整数运算）成为瓶颈，掩盖了后端差异。batch_size=0 自动：支持批量的后端用 4096，否则逐项。"
+  }
 }
