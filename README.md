@@ -19,7 +19,7 @@ $$
 定义映射
 
 $$
-f:H\to H,\qquad f(x)=\operatorname{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
+f:H\to H,\qquad f(x)=\mathrm{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
 $$
 
 问：**是否存在 $x$ 使 $f(x)=x$？**

@@ -14,7 +14,7 @@ H=\{0\text{–}9,a\text{–}f\}^{32},\qquad N:=|H|=16^{32}=2^{128}\approx 3.40\t
 $$
 
 $$
-f:H\to H,\qquad f(x)=\operatorname{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
+f:H\to H,\qquad f(x)=\mathrm{hexdigest}\big(\mathrm{MD5}(\mathrm{ascii}(x))\big)
 $$
 
 注意 $f$ 作用在 **32 字节的 ASCII 文本**上，而不是把它解码成 16 字节。
@@ -56,7 +56,7 @@ $$
 于是
 
 $$
-E[F]=1,\qquad \operatorname{Var}(F)=1
+E[F]=1,\qquad \mathrm{Var}(F)=1
 $$
 
 $$
