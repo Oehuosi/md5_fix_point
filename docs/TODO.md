@@ -69,12 +69,13 @@
 
 | 入口 | 模式 | python | native_rust |
 |---|---|---:|---:|
-| `enumerate` | counter | 1.978 M/s | **2.961 M/s** |
-| `enumerate` | splitmix | 0.847 M/s | 1.081 M/s |
-| `walk` | counter | 1.695 M/s | **1.966 M/s** |
+| `enumerate` | counter | 1.983 M/s | **4.482 M/s** |
+| `enumerate` | splitmix | 0.889 M/s | **4.589 M/s** |
+| `walk` | counter | 1.691 M/s | **3.208 M/s** |
 
-**后续**：`splitmix` 的候选生成仍在 Python，成为瓶颈；可考虑把
-splitmix/counter 生成也下沉到原生，或在 native 搜索中默认推荐 `counter`。
+索引评分（`index_scores`）已把 splitmix/counter 的"索引 → 候选 → MD5 → 分数"
+整条链路下沉到原生：splitmix 提升约 5.2×，counter 约 2.3×，walk 约 1.9×。
+**后续**：multi-buffer 标量优化与 SIMD。
 
 ### 1.4.1 标量核心优化
 

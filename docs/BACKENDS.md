@@ -108,6 +108,8 @@ ASCII 版本（便于纯文本环境阅读）：
 | `digest_hex(data)` | 抽象方法 | **唯一必须实现的方法** |
 | `digest_hex_many(batch)` | 方法 | 批量摘要，默认逐项循环；向量化后端覆写 |
 | `score_many(texts, k)` | 方法 | 批量算公共前缀分数；GPU 后端可把生成/摘要/比较融合 |
+| `supports_index_scores` | 类属性 | 是否实现索引区间直接评分 |
+| `index_scores(start, count, mode, seed)` | 方法 | 可选：直接对索引区间完成"生成→摘要→比较" |
 | `validate(samples)` | 方法 | 与标准库 `hashlib` 逐字节对拍 |
 | `info()` | 方法 | 元数据字典，供 `md5fp backends` 与 `bench` 使用 |
 
@@ -146,6 +148,10 @@ ASCII 版本（便于纯文本环境阅读）：
 
 原生后端还实现了融合批量评分 `md5fp_scores_batch`：在 C/Rust 内直接完成
 MD5 + 前缀比较，避免来回传 hex 字符串。
+
+更进一步，原生后端实现了 `index_scores`：直接接收索引区间与模式
+（`counter` / `splitmix`），在原生侧完成**候选生成 → MD5 → 前缀比较**，
+只回传分数。这消除了 Python 侧 splitmix 整数运算与字符串格式化的瓶颈。
 
 ## 6. 两种入口如何使用后端
 
@@ -213,16 +219,17 @@ void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char 
 
 - 单条调用受 ctypes FFI 与朴素标量实现影响，**低于** OpenSSL 的 hashlib；
 - 批量 ABI 摊薄 FFI 后，Rust 批量略高于 hashlib；
-- 搜索层已支持批量；`counter` 模式下原生后端的优势开始体现（下表）；
-- `splitmix` 的候选生成仍在 Python，是当前主要瓶颈；
+- 搜索层已支持批量，原生后端还实现了 `index_scores`（生成→摘要→比较全在原生）；
+- `splitmix` 不再是瓶颈：索引评分下沉后提升约 5.2×；
 - 单缓冲标量本身还需要 multi-buffer/SIMD 才能继续提速。
 
-搜索路径实测（`counter` 模式）：
+搜索路径实测：
 
-| 入口 | python | native_rust |
-|---|---:|---:|
-| `enumerate` | 1.978 M/s | **2.961 M/s** |
-| `walk` | 1.695 M/s | **1.966 M/s** |
+| 入口 | 模式 | python | native_rust |
+|---|---|---:|---:|
+| `enumerate` | counter | 1.983 M/s | **4.482 M/s** |
+| `enumerate` | splitmix | 0.889 M/s | **4.589 M/s** |
+| `walk` | counter | 1.691 M/s | **3.208 M/s** |
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。
