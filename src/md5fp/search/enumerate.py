@@ -185,10 +185,11 @@ def run_enumerate(
             batch_size = 1
 
     # 大批次（GPU）下，默认 10 万次的检查点会变成每个批次都 fsync；
-    # 把有效间隔放大到 64 个批次，崩溃最多损失约 64M 次尝试。
+    # 把有效间隔放大到 256 个批次（约 1 秒 GPU 工作），崩溃最多损失
+    # 约 256 个批次。
     effective_checkpoint_every = checkpoint_every
     if checkpoint_every and batch_size > checkpoint_every:
-        effective_checkpoint_every = batch_size * 64
+        effective_checkpoint_every = batch_size * 256
 
     index_scores = getattr(backend, "index_scores", None)
     use_index_scores = bool(
