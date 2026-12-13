@@ -159,6 +159,9 @@ src/md5fp/
 
 ## 约定
 
+- **文档同步（硬性要求）**：每次功能、接口、阶段或实验状态变化，必须同步更新
+  受影响文档（`README.md`、`CLAUDE.md`、`docs/*`、`docs/TODO.md`）；提交前检查
+  文档是否落后于代码。对应关系见 `docs/ROADMAP.md` 末尾的"文档维护"表。
 - 提交信息：`[feat](scope): 描述`，例如 `[feat](search): add orbit observation`。
 - 新后端必须与 `PythonBackend` 逐字节一致，并在 `tests/test_backends.py` 中加一致性用例。
 - 修改 `THEORY.md` 中的数值结论时，同步更新 `README.md` 的结论表与 `EXPERIMENTS.md`。
