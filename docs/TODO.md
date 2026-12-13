@@ -129,14 +129,14 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   就约 50 ms；即使 GPU 内核很快，完整搜索仍被限制在约 20 M/s。
 - **怎么做**：
   - 返回 `bytes`（`bytes(out)` 在 C 层拷贝，约 1 ms/MiB）；
-  - `preferred_batch_size` 让搜索层自动用 2 MiB 批次；
+  - `preferred_batch_size` 让搜索层自动用更大的批次（当前 16 MiB）；
   - `index_scores_compact` 追加归约内核，主机只读回批内最大值；
     未命中时完全不回传整批分数；
   - 每 work-item 处理 4 个索引（`UNROLL=4`）提供 ILP；
   - `walk` 默认改为按时间 flush（0/5s），`enumerate` 在大批次下把有效检查点
     间隔放大到 64 个批次。
 - **验收**：OpenCL 与 Python 逐字节一致；k=8 命中与 CPU 完全一致；
-  完整 `walk` 1014 M/s、`enumerate` 853–968 M/s。
+  完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。
 - **阶段**：Phase 4（已完成）。
 
 ### 1.5 校验策略
@@ -189,8 +189,9 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   加载 `libOpenCL`，内核完成 counter/splitmix → MD5 → 前缀比较。
   - `index_scores` 返回 `bytes`，避免逐元素 Python 转换；
   - `index_scores_compact` 在 GPU 上归约批内最大值，未命中时不回传整批；
-  - `UNROLL=4`、2 MiB 自动批量、优先级 40；
-  - 实测完整 `walk` 1014 M/s、`enumerate` 853–968 M/s；GPU busy 80–86%，
+  - `UNROLL=4`、16 MiB 自动批量、优先级 40；
+  - score 内核内做 per-workgroup max，第二个内核只归约 256 KB；
+  - 实测完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s；GPU busy 76–84%，
     sclk 2.7 GHz。
 - **Vulkan（下一步，用户要求）**：在同一开发机补齐 Vulkan compute；
   复用同一套 MD5 内核逻辑，编译为 SPIR-V，作为跨厂商兜底和无 OpenCL

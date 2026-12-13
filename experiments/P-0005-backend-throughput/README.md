@@ -37,21 +37,21 @@ gcc 13.3.0；rustc 1.100.0。完整数据见 `artifacts/backends.json`。
 
 | 入口 | 模式 | python | native_c | native_rust | opencl |
 |---|---|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **968.2 M/s** |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **853.0 M/s** |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **1013.7 M/s** |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **2927 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2648 M/s** |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3025 M/s** |
 
 CPU 裸 `index_scores`（splitmix，10M）：C scalar 5.57 → multi-buffer 8.05 →
 AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
 AVX2 12.61 → AVX-512 13.58 M/s。
 
-OpenCL 裸 `index_scores`（500M，1 MiB 批次）：counter 1093 M/s、
-splitmix 1468 M/s；`index_scores_compact` 约 939 M/s。`digest_hex` 仍委托
+OpenCL `index_scores_compact`（2G，16 MiB 批次）：counter 2531 M/s、
+splitmix 2791 M/s。`digest_hex` 仍委托
 hashlib，故 `md5fp bench` 的单条/批量字段是 CPU 参考值，GPU 热路径看
 `index` 字段（`--index-trials`）。
 
 结论：搜索层整批 bookkeeping 后，CPU 完整搜索与裸评分基本同速；GPU
-（Radeon 780M / Rusticl）完整搜索约 0.85–1.0 G/s，是 8 核 CPU 聚合的约 10×。
+（Radeon 780M / Rusticl）完整搜索约 2.6–3.0 G/s，是 8 核 CPU 聚合的约 30×。
 尚未覆盖 ARM/RISC-V，因此本实验仍标记为进行中。
 
 ## 控制变量

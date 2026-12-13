@@ -152,10 +152,10 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 
 | 目标 | 期望次数 | 单核期望 | 8 worker 期望 | GPU 期望 | GPU 中位数 |
 |---|---:|---:|---:|---:|---:|
-| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 18 分钟 | 13 分钟 |
-| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 4.9 小时 | 3.4 小时 |
-| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 3.3 天 | 2.3 天 |
-| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 52 天 | 36 天 |
+| $k=10$ | $2^{40}$ | 23.4 小时 | 3.4 小时 | 6 分钟 | 4 分钟 |
+| $k=11$ | $2^{44}$ | 15.6 天 | 2.2 天 | 1.6 小时 | 1.1 小时 |
+| $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 1.1 天 | 18 小时 |
+| $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 17 天 | 12 天 |
 
 建议先跑 $k=10$ 验证链路，再跑 $k=11$；命令见实验目录。
 
@@ -168,18 +168,18 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 
 | 入口 | 模式 | python | native_c | native_rust | opencl |
 |---|---|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **968.2 M/s** |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **853.0 M/s** |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **1013.7 M/s** |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **2927 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2648 M/s** |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3025 M/s** |
 
 CPU 裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 →
 AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
 AVX2 12.61 → AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与裸评分
 基本同速。
 
-OpenCL（Rusticl / 780M）：裸 `index_scores` counter 1093 M/s、splitmix
-1468 M/s；compact（GPU 批内最大值）约 939 M/s；完整 `walk` 1014 M/s。
-GPU 满载时 `radeontop` busy 约 80–86%，sclk 2.7 GHz，主机 CPU 约 16–26%。
+OpenCL（Rusticl / 780M）：`index_scores_compact` counter 2531 M/s、splitmix
+2791 M/s；完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。GPU 满载时
+`radeontop` busy 约 76–84%，sclk 2.7 GHz，主机 CPU 约 20%。
 完整数据与复现命令见 `artifacts/backends.json` 与实验目录。
 
 ---
