@@ -88,6 +88,15 @@ class MetadataTests(unittest.TestCase):
         ]
         self.assertEqual(backend.score_many(texts), expected)
 
+    def test_score_many_handles_empty_and_mixed(self):
+        backend = PythonBackend()
+        texts = ["", "a", "a" * 32]
+        expected = [
+            common_prefix(text, backend.digest_hex(text.encode("ascii")))
+            for text in texts
+        ]
+        self.assertEqual(backend.score_many(texts), expected)
+
 
 class AutoSelectionTests(unittest.TestCase):
     def test_auto_prefers_higher_priority(self):

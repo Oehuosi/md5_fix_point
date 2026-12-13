@@ -134,3 +134,25 @@ void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char 
         md5_hex_raw(data + i * stride, stride, out + i * 32);
     }
 }
+
+static uint8_t prefix_score(const uint8_t *input, size_t len, const uint8_t digest[16]) {
+    static const char hex[] = "0123456789abcdef";
+    size_t limit = len < 32 ? len : 32;
+    for (size_t i = 0; i < limit; i++) {
+        uint8_t byte = digest[i / 2];
+        char ch = (i % 2 == 0) ? hex[byte >> 4] : hex[byte & 0x0fu];
+        if (input[i] != (uint8_t)ch) {
+            return (uint8_t)i;
+        }
+    }
+    return (uint8_t)limit;
+}
+
+void md5fp_scores_batch(const uint8_t *data, size_t count, size_t stride, uint8_t *out) {
+    for (size_t i = 0; i < count; i++) {
+        const uint8_t *input = data + i * stride;
+        uint8_t digest[16];
+        md5fp_md5(input, stride, digest);
+        out[i] = prefix_score(input, stride, digest);
+    }
+}
