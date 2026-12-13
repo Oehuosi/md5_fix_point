@@ -197,7 +197,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--resume", action="store_true", help="从状态文件的 next_index 继续")
     parser.add_argument("--stop-on-hit", action="store_true", help="命中目标后停止")
     parser.add_argument("--max-trials", type=int, default=None, help="本次运行最多尝试次数")
-    parser.add_argument("--flush-every", type=int, default=100_000, help="每多少次尝试写一次状态")
+    parser.add_argument(
+        "--flush-every",
+        type=int,
+        default=0,
+        help="每多少次尝试写一次状态；0=只按时间（默认，减少落盘开销）",
+    )
     parser.add_argument("--flush-seconds", type=float, default=5.0, help="每隔多少秒写一次状态")
     parser.add_argument(
         "--backend",
@@ -319,7 +324,11 @@ def run_from_namespace(args) -> int:
     requested_batch = getattr(args, "batch_size", 0)
     if requested_batch > 0:
         batch_size = requested_batch
-    elif getattr(backend, "supports_batch", False):
+    elif getattr(backend, "preferred_batch_size", None):
+        batch_size = int(backend.preferred_batch_size)
+    elif getattr(backend, "supports_batch", False) or getattr(
+        backend, "supports_index_scores", False
+    ):
         batch_size = 4096
     else:
         batch_size = 1
@@ -330,6 +339,12 @@ def run_from_namespace(args) -> int:
     index_scores = getattr(backend, "index_scores", None)
     use_index_scores = bool(
         getattr(backend, "supports_index_scores", False) and index_scores is not None
+    )
+    compact_index_scores = (
+        getattr(backend, "index_scores_compact", None)
+        if use_index_scores
+        and getattr(backend, "supports_index_scores_compact", False)
+        else None
     )
 
     base_trials = trials
@@ -441,10 +456,15 @@ def run_from_namespace(args) -> int:
                 texts = None
                 digests = None
                 scores = None
-                if use_index_scores:
+                batch_best = None
+                if compact_index_scores is not None:
+                    batch_best, scores = compact_index_scores(
+                        base, size, "counter", 0, args.target_k
+                    )
+                elif use_index_scores:
                     scores = index_scores(base, size, "counter", 0)
 
-                if scores is None or len(scores) != size:
+                if batch_best is None and (scores is None or len(scores) != size):
                     texts = [
                         (base + offset).to_bytes(16, "big").hex()
                         for offset in range(size)
@@ -460,7 +480,8 @@ def run_from_namespace(args) -> int:
                         for text, digest in zip(texts, digests)
                     ]
 
-                batch_best = max(scores)
+                if batch_best is None:
+                    batch_best = max(scores)
                 first_hit = None
                 if batch_best >= args.target_k:
                     first_hit = next(
@@ -506,6 +527,8 @@ def run_from_namespace(args) -> int:
                     break
 
                 if batch_best > best_score:
+                    if scores is None:
+                        scores = index_scores(base, size, "counter", 0)
                     best_score = batch_best
                     best_offset = scores.index(batch_best)
                     if texts is not None:

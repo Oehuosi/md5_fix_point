@@ -57,6 +57,11 @@ class Backend(ABC):
     supports_batch: ClassVar[bool] = False
     #: 是否实现了 ``index_scores``（索引区间直接评分）。
     supports_index_scores: ClassVar[bool] = False
+    #: 是否实现了 ``index_scores_compact``（GPU 批内最大值）。
+    supports_index_scores_compact: ClassVar[bool] = False
+    #: 自动批量大小的提示；``None`` 表示按 ``supports_batch`` 推断（4096 或 1）。
+    #: GPU 后端通常需要更大的批次来摊薄 kernel 启动与传输开销。
+    preferred_batch_size: ClassVar[int | None] = None
 
     @classmethod
     def is_available(cls) -> bool:
@@ -87,11 +92,28 @@ class Backend(ABC):
 
     def index_scores(
         self, start_index: int, count: int, mode: str, seed: int = 0
-    ) -> list[int] | None:
+    ) -> Sequence[int] | None:
         """可选：直接对索引区间评分，返回 ``count`` 个分数。
 
         默认不支持，返回 ``None``；原生/向量化后端可覆写它，把
-        "生成候选 → 摘要 → 比较"融合在一起。
+        "生成候选 → 摘要 → 比较"融合在一起。返回值可以是 ``list[int]``
+        或 ``bytes``（GPU 后端用 ``bytes`` 避免逐元素 Python 转换）。
+        """
+        return None
+
+    def index_scores_compact(
+        self,
+        start_index: int,
+        count: int,
+        mode: str,
+        seed: int = 0,
+        target_k: int = 32,
+    ) -> tuple[int, Sequence[int] | None] | None:
+        """可选：只回传批内最大分数，命中时才回传整批分数。
+
+        返回 ``(batch_max, scores)``；``batch_max < target_k`` 时 ``scores``
+        为 ``None``，避免把整批分数搬到主机再逐项求最大值。默认不支持，
+        返回 ``None``；GPU 后端可覆写。
         """
         return None
 
@@ -113,6 +135,8 @@ class Backend(ABC):
             "priority": self.priority,
             "supports_batch": self.supports_batch,
             "supports_index_scores": self.supports_index_scores,
+            "supports_index_scores_compact": self.supports_index_scores_compact,
+            "preferred_batch_size": self.preferred_batch_size,
             "available": self.is_available(),
         }
 
