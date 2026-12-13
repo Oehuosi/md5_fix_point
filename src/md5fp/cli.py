@@ -18,10 +18,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from . import __version__
+from . import pool as pool_module
 from . import walk as walk_module
 from .backends import available_backends, backend_infos, get_backend
 from .bench import DEFAULT_BATCH_SIZE, DEFAULT_TRIALS, run_bench
@@ -113,6 +115,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_walk = sub.add_parser("walk", help="单核有序暴力遍历（边缘设备接口）")
     walk_module.add_arguments(p_walk)
+
+    p_pool = sub.add_parser("pool", help="进程级多后端分片协调器")
+    p_pool.add_argument("--start", default=None, help="起点：32 位 hex 或整数索引")
+    p_pool.add_argument("--end", default=None, help="终点（不含）；缺省到 2^128")
+    p_pool.add_argument("--target-k", type=int, default=32, help="命中阈值（1..32）")
+    p_pool.add_argument(
+        "--worker",
+        action="append",
+        default=[],
+        help="worker 规格 backend[:weight]，可重复；缺省用所有可用后端",
+    )
+    p_pool.add_argument("--run-dir", default=None, help="pool 产物目录")
+    p_pool.add_argument("--plan-only", action="store_true", help="只生成计划，不启动")
+    p_pool.add_argument("--merge-only", action="store_true", help="只合并已有结果")
+    p_pool.add_argument("--resume", action="store_true", help="从已有 plan 与 worker 状态续跑")
+    p_pool.add_argument("--max-concurrent", type=int, default=0, help="同时运行的 worker 数")
+    p_pool.add_argument(
+        "--worker-max-trials", type=int, default=None, help="每个 worker 本次最多尝试次数"
+    )
 
     p_bench = sub.add_parser("bench", help="多后端吞吐基准（P-0005）")
     p_bench.add_argument("--backend", default="all", help="all 或后端名")
@@ -259,6 +280,36 @@ def _cmd_orbit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pool(args: argparse.Namespace) -> int:
+    if args.run_dir:
+        run_dir = Path(args.run_dir)
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        run_dir = Path("runs") / f"pool-{stamp}"
+
+    try:
+        start = walk_module.parse_point(args.start) if args.start is not None else None
+        end = walk_module.parse_point(args.end) if args.end is not None else DOMAIN_SIZE
+        status = pool_module.run_pool(
+            start=start,
+            end=end,
+            target_k=args.target_k,
+            worker_specs=args.worker,
+            run_dir=run_dir,
+            plan_only=args.plan_only,
+            merge_only=args.merge_only,
+            resume=args.resume,
+            max_concurrent=args.max_concurrent,
+            worker_max_trials=args.worker_max_trials,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    _print_json(status)
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir) if args.run_dir else None
     out_path = Path(args.out) if args.out else None
@@ -330,6 +381,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return walk_module.run_from_namespace(args)
     if args.command == "bench":
         return _cmd_bench(args)
+    if args.command == "pool":
+        return _cmd_pool(args)
     if args.command == "backends":
         return _cmd_backends(args)
     if args.command == "self-check":
