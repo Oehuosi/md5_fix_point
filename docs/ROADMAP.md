@@ -19,7 +19,9 @@
   k=8 / k=9 验证通过；
 - Phase 4 的 **OpenCL / Rusticl**（Radeon 780M）：已完成；完整 `walk`
   约 3025 M/s、`enumerate` 2648–2927 M/s，GPU busy 76–84%；
-- 当前下一步：**Vulkan compute**（用户要求，排在 OpenCL 之后）；
+- Phase 4 的 **Vulkan / RADV**：已完成；完整 `walk` 约 2145 M/s、
+  `enumerate` 1918–2014 M/s；
+- 当前下一步：OpenCL/Vulkan 批间流水线，以及 CPU+GPU 并行；
   ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
 
 ---
@@ -112,7 +114,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [ ] AMD（HIP / ROCm）
 - [ ] Intel（oneAPI / SYCL）
 - [x] OpenCL（AMD / Intel 核显 / ARM Mali）：Rusticl / Radeon 780M 已完成
-- [ ] Vulkan compute（跨厂商兜底）：下一步实现
+- [x] Vulkan compute（跨厂商兜底）：RADV / Radeon 780M 已完成
 - [ ] 单机多设备并行（`CompositeBackend` 或 pool 组合）
 
 **验收**：单卡吞吐达到 10–100 GH/s 量级；结果一致性测试通过。
@@ -133,7 +135,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 | 架构 | 标量 | 向量 | GPU | NPU / DSA | 现状 |
 |---|---|---|---|---|---|
-| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ✅ | OpenCL ✅ · CUDA/HIP/oneAPI ⏳ · Vulkan ⏳ | Intel NPU 💤 | 标量 + AVX2 + AVX-512 + iGPU OpenCL 已接入 |
+| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ✅ | OpenCL ✅ · Vulkan ✅ · CUDA/HIP/oneAPI ⏳ | Intel NPU 💤 | 标量 + AVX2 + AVX-512 + iGPU OpenCL/Vulkan 已接入 |
 | ARM64 | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
 | RISC-V | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
 

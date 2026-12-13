@@ -59,6 +59,23 @@
         "compact_counter_mhps": 938.93,
         "compact_splitmix_mhps": 939.487
       }
+    },
+    {
+      "backend": "vulkan",
+      "device": "gpu",
+      "supports_batch": false,
+      "supports_index_scores": true,
+      "supports_index_scores_compact": true,
+      "correct": true,
+      "single_mhps": 2.804,
+      "batch_mhps": 2.948,
+      "index": {
+        "trials": 2000000000,
+        "counter_mhps": 276.158,
+        "splitmix_mhps": 260.782,
+        "compact_counter_mhps": 2066.339,
+        "compact_splitmix_mhps": 2126.685
+      }
     }
   ],
   "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层已批量化并把 index_scores 下沉到原生。OpenCL 的 digest_hex/digest_hex_many 仍委托 hashlib（因此单条/批量数字是 CPU 参考值）；GPU 热路径看 index 字段。",
@@ -70,7 +87,8 @@
         "python": 0.88,
         "native_c": 11.59,
         "native_rust": 13.0,
-        "opencl": 2648.0
+        "opencl": 2648.0,
+        "vulkan": 1918.0
       }
     },
     "enumerate_counter": {
@@ -80,7 +98,8 @@
         "python": 1.95,
         "native_c": 11.56,
         "native_rust": 12.99,
-        "opencl": 2927.0
+        "opencl": 2927.0,
+        "vulkan": 2014.0
       }
     },
     "walk_counter": {
@@ -90,10 +109,11 @@
         "python": 1.91,
         "native_c": 11.66,
         "native_rust": 13.07,
-        "opencl": 3025.0
+        "opencl": 3025.0,
+        "vulkan": 2145.0
       }
     },
-    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 在 Radeon 780M 上完整 walk 约 3.0 G/s、enumerate 约 2.6–2.9 G/s；GPU 满载时 radeontop busy 约 76–84%，sclk 2.7 GHz。GPU 用 index_scores_compact：score 内核内做 per-workgroup max，主机只回传 256 个 uint。优先级：opencl(40) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 完整 walk 约 3.0 G/s、enumerate 约 2.6–2.9 G/s；Vulkan/RADV 完整 walk 约 2.15 G/s、enumerate 约 1.9–2.0 G/s。GPU 满载时 radeontop busy 约 76–84%，sclk 2.7 GHz。优先级：opencl(40) > vulkan(39) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
   "opencl": {
     "device": "AMD Radeon 780M Graphics (radeonsi, phoenix; Rusticl, OpenCL 3.0)",
@@ -142,5 +162,23 @@
       "avx512": 13.58
     },
     "note": "MD5FP_IMPL=scalar|multibuffer|avx2|avx512 可强制；native_* 在 x86 上自动选 AVX-512。"
+  },
+  "vulkan": {
+    "device": "AMD Radeon 780M Graphics (RADV PHOENIX; Vulkan 1.4)",
+    "priority": 39,
+    "preferred_batch_size": 8388608,
+    "unroll": 8,
+    "local_size": 256,
+    "index_compact": {
+      "counter_mhps": 2066.3,
+      "splitmix_mhps": 2126.7
+    },
+    "full_search": {
+      "walk_counter_mhps": 2145.0,
+      "enumerate_counter_mhps": 2014.0,
+      "enumerate_splitmix_mhps": 1918.0
+    },
+    "monitoring": "待与 OpenCL 同条件复测",
+    "note": "GLSL 内核经 glslangValidator 编译、spirv-opt -O 优化后嵌入 C shim；每 work-item 8 个候选，local_size=256。"
   }
 }

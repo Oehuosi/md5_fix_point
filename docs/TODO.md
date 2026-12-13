@@ -23,7 +23,7 @@
 | 项 | 状态 | 说明 |
 |---|---|---|
 | `Backend` 契约（`digest_hex` / 批量 / `validate` / `info` / 能力声明） | ✅ | Phase 0–2 基础 |
-| `md5fp bench`（P-0005 框架：正确性 + 单条/批量/index 吞吐） | ✅ | 已覆盖 CPU 与 OpenCL GPU |
+| `md5fp bench`（P-0005 框架：正确性 + 单条/批量/index 吞吐） | ✅ | 已覆盖 CPU、OpenCL 与 Vulkan |
 | `walk` 可插拔后端（默认内置零依赖） | ✅ | `--backend` / `--backend-module` |
 | `md5fp pool` 进程级分片协调器 | ✅ | 见 §1.2 |
 | C/C++/Rust 标量后端 + 批量 ABI | ✅ | `native_c` / `native_cpp` / `native_rust`，见 `native/README.md` |
@@ -139,6 +139,20 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。
 - **阶段**：Phase 4（已完成）。
 
+### 1.4.4 批间流水线与 CPU+GPU 并行（下一步）
+
+- **做什么**：
+  1. OpenCL / Vulkan 都做双缓冲或 K 批预取：提交第 N+1 批后再等待第 N 批
+     的最大值，隐藏主机检查/落盘时间；
+  2. 用 `md5fp pool` 组合 GPU 与 CPU worker，测组合吞吐和最优权重。
+- **怎么做**：
+  - 搜索层增加 prefetch 深度（后端暴露 `prefetch_batches` / 异步批量接口）；
+  - OpenCL 用两个命令队列或 K 组缓冲；Vulkan C shim 用多个命令缓冲/fence；
+  - 命中时丢弃尚未处理的预取批次，保持 `trials`/`next_index` 语义；
+  - pool 侧用实测权重（GPU 约 2–3 G/s，native_rust 约 13 M/s）。
+- **验收**：吞吐高于单批最大值；命中、续跑、`max_trials` 与逐项一致。
+- **阶段**：Phase 4（进行中）。
+
 ### 1.5 校验策略
 
 | 项 | 做什么 | 怎么做 | 阶段 |
@@ -174,7 +188,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | GPU | AMD HIP / ROCm | Phase 4 | ⏳ |
 | GPU | Intel oneAPI / SYCL | Phase 4 | ⏳ |
 | GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | ✅（Rusticl / 780M） |
-| GPU | Vulkan compute（跨厂商兜底） | Phase 4 | ⏳（OpenCL 之后） |
+| GPU | Vulkan compute（跨厂商兜底） | Phase 4 | ✅（RADV / 780M） |
 | NPU / DSA | Intel NPU（OpenVINO） | Phase 5 | 💤 |
 | NPU / DSA | AMD XDNA（Ryzen AI） | Phase 5 | 💤 |
 | NPU / DSA | Qualcomm Hexagon | Phase 5 | 💤 |
@@ -193,10 +207,16 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   - score 内核内做 per-workgroup max，第二个内核只归约 256 KB；
   - 实测完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s；GPU busy 76–84%，
     sclk 2.7 GHz。
-- **Vulkan（下一步，用户要求）**：在同一开发机补齐 Vulkan compute；
-  复用同一套 MD5 内核逻辑，编译为 SPIR-V，作为跨厂商兜底和无 OpenCL
-  环境的路径。需要先确认/安装 GLSL→SPIR-V 工具链（`glslang-tools` 或
-  `clspv`），再实现实例/设备/管线/描述符/命令缓冲的主机侧。
+- **Vulkan（已完成）**：GLSL 内核 `native/vulkan/md5.comp` 经
+  `glslangValidator` + `spirv-opt -O` 生成 SPIR-V，嵌入 C shim；
+  C shim 管理实例/设备/管线/描述符/命令缓冲。
+  - 每 work-item 8 个连续候选，`local_size=256`，8 MiB 自动批量；
+  - `index_scores_compact` 在 workgroup 内归约，C 侧只读 group_max；
+  - 实测完整 `walk` 2145 M/s、`enumerate` 1918–2014 M/s。
+- **下一步：批间流水线**（OpenCL 与 Vulkan）：双缓冲/多批预取，把主机
+  处理上一批的时间与 GPU 计算下一批重叠，目标把 GPU busy 推到 90%+。
+- **下一步：CPU+GPU 并行**：用 `md5fp pool` 同时跑 GPU（opencl 或 vulkan）
+  与若干 `native_rust` worker，测量组合吞吐与最优权重。
 - **NPU**：`/dev/accel` 不存在，本机暂无可接入的 NPU/DSA。
 
 每个后端接入流程见 [`BACKENDS.md §9`](BACKENDS.md)。
@@ -216,7 +236,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | P-0002 | 真实轨道抽样 | ✅ | — |
 | P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
 | P-0004 | 吞吐标定 | ✅（标定） | GPU 跑完整 k=10（约 18 分钟）/k=11（约 5 小时）⏳ |
-| P-0005 | 多后端吞吐基准 | ✅（x86 + iGPU） | 每接一个后端填入 `artifacts/backends.json` ⏳ |
+| P-0005 | 多后端吞吐基准 | ✅（x86 + OpenCL + Vulkan） | 每接一个后端填入 `artifacts/backends.json` ⏳ |
 
 新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。
 

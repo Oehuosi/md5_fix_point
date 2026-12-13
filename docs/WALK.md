@@ -50,9 +50,9 @@ $$
 | `--max-trials` | 本次运行最多尝试次数（到上限即暂停，可续跑） |
 | `--flush-every` | 每多少次尝试写一次状态（默认 0：只按时间） |
 | `--flush-seconds` | 每隔多少秒写一次状态（默认 5） |
-| `--backend` | `python`（默认，内置零依赖） / `auto` / 已注册后端名（含 `opencl`） |
+| `--backend` | `python`（默认，内置零依赖） / `auto` / 已注册后端名（含 `opencl`、`vulkan`） |
 | `--backend-module` | 自定义后端：`module:ClassName`（对象需实现 `digest_hex`） |
-| `--batch-size` | 批量大小；`0`=自动（原生 4096、OpenCL 16 MiB，否则逐项） |
+| `--batch-size` | 批量大小；`0`=自动（原生 4096、OpenCL 16 MiB、Vulkan 8 MiB，否则逐项） |
 | `--quiet` | 不打印进度 |
 
 关于 `--start` / `--end` 的解析：
@@ -161,11 +161,12 @@ running ──(到达 end)──────────▶ completed (reason=en
 | `native_rust`（AVX-512） | 13.07 M trials/s |
 | `native_c`（AVX-512） | 11.66 M trials/s |
 | `opencl`（Rusticl / 780M） | **3025 M trials/s** |
+| `vulkan`（RADV / 780M） | 2145 M trials/s |
 
 状态默认每 5 秒按时间落盘（`--flush-every 0 --flush-seconds 5`）；
 `--stop-on-hit` 或进程退出时总会写最终状态。单进程不启用多线程或多进程，
 因此对边缘设备的 CPU/内存占用是可控且可预测的。`--batch-size 0` 会自动使用
-后端的 `preferred_batch_size`（原生 4096、OpenCL 16 MiB）；批内 bookkeeping
+后端的 `preferred_batch_size`（原生 4096、OpenCL 16 MiB、Vulkan 8 MiB）；批内 bookkeeping
 整批完成，GPU 还可在设备端归约批内最大值，避免回传整批分数。
 
 ## 10. 与 `enumerate` 的分工
