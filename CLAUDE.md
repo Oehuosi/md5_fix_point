@@ -82,6 +82,13 @@ md5fp pool --start 0 --end 100000000 --target-k 8 --worker cpu:3 --worker gpu:1 
 md5fp backends
 ```
 
+原生标量后端：
+
+```bash
+python native/build.py            # 构建 C/C++/Rust 共享库到 native/build/（不提交）
+python native/build.py --only c   # 只构建 C
+```
+
 关键语义：
 
 - `enumerate --max-trials N` 中的 N 是**本次调用**的尝试上限；`--resume` 从检查点的
@@ -134,6 +141,10 @@ src/md5fp/
 - `auto` 按 `priority` 降序、名字升序确定性选择；
 - `walk.py` 默认使用内置 hashlib（单文件零依赖）；只有显式 `--backend`
   或 `--backend-module` 时才加载外部实现。
+- 原生标量后端在 `native/`（C/C++/Rust 共享一个 C ABI），用
+  `python native/build.py` 构建到 `native/build/`（已忽略，不提交）。
+  单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
+  搜索层/`walk` 批量化是 `docs/TODO.md §1.4` 的当前优先项。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
   `md5fp pool` 已实现进程级协调：按权重切区间、并发运行 walk 子进程、

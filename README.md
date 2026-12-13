@@ -132,17 +132,21 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 
 ## 多后端框架
 
-搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现是纯 Python（hashlib），
-后续按同一接口接入 C/C++/Rust 标量、CPU 向量指令（AVX2 / NEON / RVV）与 GPU
-（NVIDIA CUDA、AMD HIP/ROCm、OpenCL）。`md5fp bench` 提供 P-0005 的
-正确性对拍与吞吐基准。详见 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
+搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）
+与 C/C++/Rust 标量后端；后续按同一接口接入 CPU 向量指令（AVX2 / NEON / RVV）
+与 GPU（NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI、OpenCL）。`md5fp bench` 提供
+P-0005 的正确性对拍与吞吐基准。详见 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
 
 ```bash
+python native/build.py                          # 可选：构建 C/C++/Rust 标量后端
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
 md5fp pool --start 0 --end 100000000 --target-k 8 \
            --worker cpu:3 --worker gpu:1 --run-dir runs/pool-demo   # 进程级多后端分片
 ```
+
+原生标量后端通过共享库 + ctypes 接入。单调用受 FFI 与朴素实现限制，
+低于 hashlib；批量 ABI 下 Rust 已略高于 hashlib，搜索层批量化见 TODO。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

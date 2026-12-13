@@ -162,12 +162,12 @@ ASCII 版本（便于纯文本环境阅读）：
 - 搜索循环只调用 `backend.digest_hex`，替换后端不需要改搜索代码；
 - `--backend auto` 默认选择优先级最高的可用后端。
 
-## 7. 后端矩阵（规划）
+## 7. 后端矩阵与现状
 
 | 类别 | 后端 | 状态 |
 |---|---|---|
 | CPU 标量 | Python (`hashlib`) | **已实现** |
-| CPU 标量 | C / C++ / Rust | 计划 |
+| CPU 标量 | C / C++ / Rust | **已实现**（标量 + 批量 ABI） |
 | CPU 向量 | x86 AVX2 / AVX-512 | 计划 |
 | CPU 向量 | ARM NEON / SVE | 计划 |
 | CPU 向量 | RISC-V RVV | 计划 |
@@ -184,6 +184,33 @@ ASCII 版本（便于纯文本环境阅读）：
 
 > NPU/DSA 的编程模型通常面向张量算子，MD5 这类整数哈希能否高效映射
 > 需要逐设备评估；框架只要求实现 `digest_hex`/`score_many`，不限制实现方式。
+
+### 7.1 原生标量后端（已实现）
+
+构建：`python native/build.py`，产物在 `native/build/`（不提交）。
+C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载：
+
+```c
+void md5fp_md5_hex(const uint8_t *data, size_t len, char out[33]);
+void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char *out);
+```
+
+实测（2,000,000 次、32 字节输入、`batch_size=4096`，见
+`artifacts/backends.json`）：
+
+| 后端 | 单条 M/s | 批量 M/s |
+|---|---:|---:|
+| `native_c` | 1.689 | 3.581 |
+| `native_cpp` | 1.679 | 3.599 |
+| `native_rust` | 1.763 | **4.033** |
+| `python`（hashlib/OpenSSL） | 3.126 | 3.157 |
+
+结论：
+
+- 单条调用受 ctypes FFI 与朴素标量实现影响，**低于** OpenSSL 的 hashlib；
+- 批量 ABI 摊薄 FFI 后，Rust 批量略高于 hashlib；
+- 搜索层目前逐项调用后端，因此原生后端的优势要等 **Phase 3 搜索层批量化**
+  才能体现；单缓冲标量本身也需要 multi-buffer/SIMD 才能继续提速。
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。

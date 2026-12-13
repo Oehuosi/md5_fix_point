@@ -10,7 +10,8 @@
 - Phase 0 骨架与链路：已完成；
 - Phase 1 实验：P-0001 / P-0002 / P-0003 完成，P-0004 吞吐标定完成；
 - 多后端框架骨架与 `md5fp pool` 进程级协调器：已完成；
-- 当前进入 **Phase 2：高性能标量后端**。
+- Phase 2 的 C/C++/Rust **标量后端与批量 ABI**：已完成；
+- 当前下一步：Phase 3 的**搜索层批量化**与 SIMD（解锁原生后端吞吐）。
 
 ---
 
@@ -54,15 +55,27 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 设计与待办见 [`BACKENDS.md`](BACKENDS.md)、[`TODO.md`](TODO.md)。
 
-### Phase 2 —— 高性能标量后端（当前）
+### Phase 2 —— 高性能标量后端（已完成主体）
 
-- [ ] C 或 Rust 实现 MD5 核心循环，暴露与 `Backend` 相同的接口
+- [x] C/C++/Rust 实现 MD5 核心循环，共享 C ABI 与批量 ABI，暴露为
+      `native_c` / `native_cpp` / `native_rust`
 - [x] 多进程 / 多线程调度：`md5fp pool` 已提供进程级分片与协调
-- [ ] 新后端与 Python 后端逐字节一致性测试（框架已有 `validate()`）
-- [ ] 用 `md5fp bench` 填充 `artifacts/backends.json`
-- [ ] 认证指纹写入 manifest
+- [x] 与 Python 后端逐字节一致性测试（`validate()` + `tests/test_native_backends.py`）
+- [x] 用 `md5fp bench` 填充 `artifacts/backends.json`
+- [ ] 认证指纹写入 manifest（Phase 2 收尾项）
 
-**验收**：同硬件下单核吞吐提升 ≥10×；结果与 Python 后端完全一致。
+**实测**（2,000,000 次、32 字节输入、`batch_size=4096`）：
+
+| 后端 | 单条 M/s | 批量 M/s |
+|---|---:|---:|
+| native_c | 1.689 | 3.581 |
+| native_cpp | 1.679 | 3.599 |
+| native_rust | 1.763 | 4.033 |
+| python (hashlib) | 3.126 | 3.157 |
+
+**结论**：原生标量单调用受 ctypes FFI 与朴素实现限制，低于 OpenSSL；
+批量 ABI 下 Rust 略高于 hashlib。**"≥10×" 的目标转向 Phase 3 的搜索层
+批量化 + multi-buffer/SIMD**，而不是单缓冲标量本身。
 
 ### Phase 3 —— CPU 向量指令与批量化
 
@@ -102,9 +115,9 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 | 架构 | 标量 | 向量 | GPU | NPU / DSA | 现状 |
 |---|---|---|---|---|---|
-| x86-64 | Python ✅ → C/Rust ⏳ | AVX2 / AVX-512 ⏳ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | Python + pool 可用 |
-| ARM64 | Python ✅ → C/Rust ⏳ | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
-| RISC-V | Python ✅ → C/Rust ⏳ | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
+| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ⏳ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | 标量原生已接入 |
+| ARM64 | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
+| RISC-V | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
 
 图例：✅ 已实现 · ⏳ 计划 · 💤 远期。
 
