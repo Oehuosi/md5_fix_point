@@ -79,12 +79,12 @@
 
 ### 1.4.1 标量核心优化（x86 部分完成）
 
-- **已实现**：8 路 multi-buffer（C/Rust）；x86 AVX2（C/C++）。
+- **已实现**：8 路 multi-buffer（C/Rust）；x86 AVX2（C/C++/Rust）。
 - **结果**（裸 `index_scores`，splitmix）：C scalar 5.57 → multi 8.40 → AVX2 11.35；
-  Rust scalar 6.40 → multi 6.98。
+  Rust scalar 6.49 → multi 6.88 → AVX2 12.74。
 - **验收**：所有实现与 scalar 逐字节一致；测试通过 `MD5FP_IMPL` 覆盖
   `scalar` / `multibuffer` / `avx2` 三条路径。
-- **剩余**：AVX-512、ARM NEON/SVE、RISC-V RVV、Rust AVX2；
+- **剩余**：AVX-512、ARM NEON/SVE、RISC-V RVV；
   `digest_hex` 批量路径也可接入 multi-buffer/AVX2。
 - **阶段**：Phase 3（x86 部分完成）。
 
