@@ -327,6 +327,11 @@ def run_from_namespace(args) -> int:
         batch_size = 1
     args.batch_size = batch_size  # 状态文件记录实际批量
 
+    index_scores = getattr(backend, "index_scores", None)
+    use_index_scores = bool(
+        getattr(backend, "supports_index_scores", False) and index_scores is not None
+    )
+
     base_trials = trials
     run_started = time.perf_counter()
     last_flush_trials = trials
@@ -419,16 +424,25 @@ def run_from_namespace(args) -> int:
             stop_outer = False
             while index < end_index:
                 size = min(batch_size, end_index - index)
-                texts = [
-                    (index + offset).to_bytes(16, "big").hex()
-                    for offset in range(size)
-                ]
-                digests = digest_hex_many([text.encode("ascii") for text in texts])
-                if len(digests) != size:
-                    raise RuntimeError(
-                        f"后端 {args.backend} 的 digest_hex_many 返回 "
-                        f"{len(digests)} 个结果，期望 {size}"
-                    )
+                base = index
+                texts = None
+                digests = None
+                scores = None
+                if use_index_scores:
+                    scores = index_scores(base, size, "counter", 0)
+
+                if scores is None or len(scores) != size:
+                    scores = None
+                    texts = [
+                        (base + offset).to_bytes(16, "big").hex()
+                        for offset in range(size)
+                    ]
+                    digests = digest_hex_many([text.encode("ascii") for text in texts])
+                    if len(digests) != size:
+                        raise RuntimeError(
+                            f"后端 {args.backend} 的 digest_hex_many 返回 "
+                            f"{len(digests)} 个结果，期望 {size}"
+                        )
 
                 for offset in range(size):
                     if _STOP[0]:
@@ -440,14 +454,28 @@ def run_from_namespace(args) -> int:
                         stop_outer = True
                         break
 
-                    text = texts[offset]
-                    digest = digests[offset]
-                    score = common_prefix(text, digest) if text[0] == digest[0] else 0
+                    current = base + offset
+                    if scores is not None:
+                        score = scores[offset]
+                        text = None
+                        digest = None
+                    else:
+                        text = texts[offset]
+                        digest = digests[offset]
+                        score = common_prefix(text, digest) if text[0] == digest[0] else 0
 
                     if score > best_score:
+                        if text is None:
+                            text = index_to_hex(current)
+                        if digest is None:
+                            digest = digest_hex(text.encode("ascii"))
                         best_score, best_input, best_digest = score, text, digest
 
                     if score >= args.target_k:
+                        if text is None:
+                            text = index_to_hex(current)
+                        if digest is None:
+                            digest = digest_hex(text.encode("ascii"))
                         hits += 1
                         results.write(
                             {
@@ -455,7 +483,7 @@ def run_from_namespace(args) -> int:
                                 "score": score,
                                 "input": text,
                                 "digest": digest,
-                                "index": index,
+                                "index": current,
                                 "index_hex": text,
                                 "batch_size": batch_size,
                             }

@@ -9,6 +9,18 @@ from pathlib import Path
 from md5fp import walk
 
 
+def _native_rust_available():
+    try:
+        from md5fp.backends.native_rust import NativeRustBackend
+
+        return NativeRustBackend.is_available()
+    except Exception:
+        return False
+
+
+NATIVE_RUST = _native_rust_available()
+
+
 def read_jsonl(path):
     with Path(path).open("r", encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
@@ -142,6 +154,40 @@ class RunTests(unittest.TestCase):
                 if r["kind"] == "hit"
             ]
             self.assertEqual(hits_a, hits_b)
+
+    @unittest.skipUnless(NATIVE_RUST, "native_rust 未构建")
+    def test_batch_native_matches_python(self):
+        with tempfile.TemporaryDirectory() as tmp_py, tempfile.TemporaryDirectory() as tmp_native:
+            python_args = self._args(
+                tmp_py, start="0", end="20000", target_k="2"
+            )
+            native_args = self._args(
+                tmp_native,
+                start="0",
+                end="20000",
+                target_k="2",
+                backend="native_rust",
+                batch_size="4096",
+            )
+            walk.run_from_namespace(python_args)
+            walk.run_from_namespace(native_args)
+
+            sp = json.loads((Path(tmp_py) / "status.json").read_text(encoding="utf-8"))
+            sn = json.loads((Path(tmp_native) / "status.json").read_text(encoding="utf-8"))
+            for key in ("next_index", "trials", "hits", "best_score", "best_input"):
+                self.assertEqual(sp[key], sn[key], key)
+
+            hp = [
+                r["index"]
+                for r in read_jsonl(Path(tmp_py) / "results.jsonl")
+                if r["kind"] == "hit"
+            ]
+            hn = [
+                r["index"]
+                for r in read_jsonl(Path(tmp_native) / "results.jsonl")
+                if r["kind"] == "hit"
+            ]
+            self.assertEqual(hp, hn)
 
     def test_batch_resume_matches_one_shot(self):
         with (
