@@ -377,6 +377,149 @@ fn index_scores_multi(
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+mod avx2 {
+    use super::*;
+    use std::arch::x86_64::*;
+
+    #[inline(always)]
+    unsafe fn rotl256(x: __m256i, n: i32) -> __m256i {
+        let left = _mm256_sllv_epi32(x, _mm256_set1_epi32(n));
+        let right = _mm256_srlv_epi32(x, _mm256_set1_epi32(32 - n));
+        _mm256_or_si256(left, right)
+    }
+
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn index_scores_avx2(
+        start_hi: u64,
+        start_lo: u64,
+        seed: u64,
+        mode: u32,
+        count: usize,
+        out: &mut [u8],
+    ) {
+        let mut index = ((start_hi as u128) << 64) | start_lo as u128;
+        let mut i = 0;
+        while i + 8 <= count {
+            let mut texts = [[0u8; 32]; 8];
+            let mut w = [[0u32; 8]; 8];
+            for k in 0..8 {
+                let text = candidate_text((index >> 64) as u64, index as u64, seed, mode);
+                texts[k] = text;
+                for j in 0..8 {
+                    w[k][j] = u32::from_le_bytes([
+                        text[j * 4],
+                        text[j * 4 + 1],
+                        text[j * 4 + 2],
+                        text[j * 4 + 3],
+                    ]);
+                }
+                index = index.wrapping_add(1);
+            }
+
+            let mut m = [_mm256_setzero_si256(); 16];
+            for j in 0..8 {
+                m[j] = _mm256_setr_epi32(
+                    w[0][j] as i32,
+                    w[1][j] as i32,
+                    w[2][j] as i32,
+                    w[3][j] as i32,
+                    w[4][j] as i32,
+                    w[5][j] as i32,
+                    w[6][j] as i32,
+                    w[7][j] as i32,
+                );
+            }
+            m[8] = _mm256_set1_epi32(0x80);
+            for slot in m.iter_mut().skip(9).take(5) {
+                *slot = _mm256_setzero_si256();
+            }
+            m[14] = _mm256_set1_epi32(256);
+            m[15] = _mm256_setzero_si256();
+
+            let mut a = _mm256_set1_epi32(0x67452301u32 as i32);
+            let mut b = _mm256_set1_epi32(0xefcdab89u32 as i32);
+            let mut c = _mm256_set1_epi32(0x98badcfeu32 as i32);
+            let mut d = _mm256_set1_epi32(0x10325476u32 as i32);
+            let a0 = a;
+            let b0 = b;
+            let c0 = c;
+            let d0 = d;
+
+            for step in 0..64 {
+                let (f, g) = if step < 16 {
+                    (
+                        _mm256_or_si256(
+                            _mm256_and_si256(b, c),
+                            _mm256_andnot_si256(b, d),
+                        ),
+                        step,
+                    )
+                } else if step < 32 {
+                    (
+                        _mm256_or_si256(
+                            _mm256_and_si256(d, b),
+                            _mm256_andnot_si256(d, c),
+                        ),
+                        (5 * step + 1) & 15,
+                    )
+                } else if step < 48 {
+                    (
+                        _mm256_xor_si256(_mm256_xor_si256(b, c), d),
+                        (3 * step + 5) & 15,
+                    )
+                } else {
+                    let not_d = _mm256_xor_si256(d, _mm256_set1_epi32(-1));
+                    (
+                        _mm256_xor_si256(c, _mm256_or_si256(b, not_d)),
+                        (7 * step) & 15,
+                    )
+                };
+
+                let tmp = _mm256_add_epi32(
+                    _mm256_add_epi32(a, f),
+                    _mm256_add_epi32(_mm256_set1_epi32(T[step] as i32), m[g]),
+                );
+                a = d;
+                d = c;
+                c = b;
+                b = _mm256_add_epi32(b, rotl256(tmp, S[step] as i32));
+            }
+
+            a = _mm256_add_epi32(a, a0);
+            b = _mm256_add_epi32(b, b0);
+            c = _mm256_add_epi32(c, c0);
+            d = _mm256_add_epi32(d, d0);
+
+            let mut sa = [0u32; 8];
+            let mut sb = [0u32; 8];
+            let mut sc = [0u32; 8];
+            let mut sd = [0u32; 8];
+            _mm256_storeu_si256(sa.as_mut_ptr() as *mut __m256i, a);
+            _mm256_storeu_si256(sb.as_mut_ptr() as *mut __m256i, b);
+            _mm256_storeu_si256(sc.as_mut_ptr() as *mut __m256i, c);
+            _mm256_storeu_si256(sd.as_mut_ptr() as *mut __m256i, d);
+
+            for k in 0..8 {
+                let digest = state_to_bytes(sa[k], sb[k], sc[k], sd[k]);
+                out[i + k] = prefix_score(&texts[k], &digest);
+            }
+            i += 8;
+        }
+
+        if i < count {
+            index_scores_scalar(
+                (index >> 64) as u64,
+                index as u64,
+                seed,
+                mode,
+                count - i,
+                &mut out[i..],
+            );
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn md5fp_index_scores_batch(
     start_hi: u64,
@@ -390,9 +533,25 @@ pub unsafe extern "C" fn md5fp_index_scores_batch(
         return;
     }
     let out_slice = std::slice::from_raw_parts_mut(out, count);
-    let force_scalar = std::env::var("MD5FP_IMPL")
-        .map(|value| value == "scalar")
-        .unwrap_or(false);
+    let impl_name = std::env::var("MD5FP_IMPL").unwrap_or_default();
+    let force_scalar = impl_name == "scalar";
+    let force_multi = impl_name == "multibuffer";
+
+    #[cfg(target_arch = "x86_64")]
+    {
+        if !force_scalar && !force_multi && std::is_x86_feature_detected!("avx2") {
+            avx2::index_scores_avx2(
+                start_hi,
+                start_lo,
+                seed,
+                mode,
+                count,
+                &mut out_slice[..],
+            );
+            return;
+        }
+    }
+
     if force_scalar || count < MB {
         index_scores_scalar(start_hi, start_lo, seed, mode, count, out_slice);
     } else {
@@ -402,5 +561,16 @@ pub unsafe extern "C" fn md5fp_index_scores_batch(
 
 #[no_mangle]
 pub extern "C" fn md5fp_has_avx2() -> i32 {
-    0
+    #[cfg(target_arch = "x86_64")]
+    {
+        return if std::is_x86_feature_detected!("avx2") {
+            1
+        } else {
+            0
+        };
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        0
+    }
 }

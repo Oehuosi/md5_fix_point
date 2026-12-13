@@ -11,6 +11,6 @@ class NativeCBackend(NativeBackend):
     name = "native_c"
     description = "C99 标量 + 8 路 multi-buffer + AVX2（libmd5fp_c）"
     device = "cpu"
-    priority = 30
+    priority = 20
     supports_batch = True
     library_stem = "md5fp_c"
