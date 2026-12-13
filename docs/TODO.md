@@ -33,12 +33,29 @@
 已完成：按权重切区间、并发启动 `md5fp walk` 子进程、按 index 合并命中、
 `--plan-only` / `--merge-only` / `--resume` / `--worker-max-trials`。
 
+**命中即停（`--stop-on-hit`）**：给每个 worker 透传 `walk --stop-on-hit`；
+协调器每 50 ms 扫描一次各 worker 的 `results.jsonl`，任一命中后向其余 worker
+发送 `SIGTERM`，让它们走 `walk` 的信号处理路径保存状态。合并时若存在命中，
+pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
+
+**worker 落盘策略**：pool 默认给 worker 传 `--flush-every 0 --flush-seconds 5`，
+即只按时间写状态。实测默认"每 10 万次 flush"会把 8 worker 聚合吞吐从约
+91 M/s 压到 56–60 M/s；按时间 flush 后恢复到约 91 M/s（8 × 11.4 M/s）。
+命中结果仍由 `walk` 逐条 `fsync`，不影响 `--stop-on-hit` 的及时性。
+
+**验证**（8 × `native_rust`，`--stop-on-hit`）：
+
+- k=8：区间 $[0,2^{32})$，命中在 61% 覆盖处，pool 状态 `completed` / `hit`；
+- k=9：区间 $[0,2^{36})$，命中在 39.9% 覆盖处，其余 7 个 worker 均保存
+  `paused` / `signal`；
+- 续跑：先用 `--worker-max-trials` 跑到 `partial`，再 `--resume --stop-on-hit`
+  找到同一命中，合并结果一致。
+
 后续：
 
 | 项 | 做什么 | 怎么做 | 阶段 |
 |---|---|---|---|
 | 自动权重 | 按各后端实测吞吐分配区间 | 读取 `artifacts/backends.json` 或 `md5fp bench` 结果，归一化为权重 | Phase 3 |
-| 命中即停 | 任一 worker 命中 `target_k` 后终止其他 worker | 给 `pool` 增加 `--stop-on-hit` 并透传给 `walk`；保留已落盘结果与状态 | Phase 3 |
 | 失败重分配 | worker 失败后把剩余区间交给其他 worker | 读取失败 worker 的 `status.next_index`，把 `[next, end)` 追加到其他 worker 队列 | Phase 3 |
 | 动态调度 | 不预设固定区间，按完成速度领任务 | 把区间切成小块（work stealing），协调器维护任务队列 | Phase 4–5 |
 | 跨机器协调 | 多台设备共同跑一个 pool | 共享 plan/status/结果（文件同步或简单网络协议） | Phase 5 |
@@ -140,13 +157,25 @@
 | GPU | NVIDIA CUDA | Phase 4 | ⏳ |
 | GPU | AMD HIP / ROCm | Phase 4 | ⏳ |
 | GPU | Intel oneAPI / SYCL | Phase 4 | ⏳ |
-| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | ⏳ |
-| GPU | Vulkan compute（跨厂商兜底） | Phase 4 | 💤 |
+| GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | Phase 4 | 🚧（Rusticl / 780M） |
+| GPU | Vulkan compute（跨厂商兜底） | Phase 4 | ⏳（OpenCL 之后） |
 | NPU / DSA | Intel NPU（OpenVINO） | Phase 5 | 💤 |
 | NPU / DSA | AMD XDNA（Ryzen AI） | Phase 5 | 💤 |
 | NPU / DSA | Qualcomm Hexagon | Phase 5 | 💤 |
 | NPU / DSA | Apple ANE（CoreML） | Phase 5 | 💤 |
 | NPU / DSA | 厂商专用 DSA 加速器 | Phase 5+ | 💤 |
+
+### 2.1 当前开发机的 GPU 后端
+
+- **硬件**：AMD Radeon 780M（Phoenix1，RDNA3 核显）；Vulkan 1.4（RADV），
+  Mesa 25.2；无独立 NPU 设备。
+- **OpenCL（进行中）**：安装 `mesa-opencl-icd` 使用 Rusticl；后端用 ctypes
+  加载 `libOpenCL`，实现 `index_scores`（counter/splitmix → MD5 → 前缀比较）
+  与批量评分。先做正确性对拍，再测吞吐并确定优先级。
+- **Vulkan（OpenCL 完成之后）**：用户要求在同一开发机补齐 Vulkan compute；
+  复用同一套 MD5 内核逻辑，编译为 SPIR-V，作为跨厂商兜底和无 OpenCL
+  环境的路径。主机侧比 OpenCL 复杂，排在其后。
+- **NPU**：`/dev/accel` 不存在，本机暂无可接入的 NPU/DSA。
 
 每个后端接入流程见 [`BACKENDS.md §9`](BACKENDS.md)。
 
