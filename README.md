@@ -159,13 +159,17 @@ CPU 裸评分可达 **13.58 M/s**（Rust AVX-512），完整 `enumerate`/`walk` 
 
 OpenCL 后端用 ctypes 加载系统 `libOpenCL`，内核完成候选生成、MD5 与前缀比较，
 并用 `index_scores_compact` 在 GPU 端归约批内最大值。Radeon 780M 上完整
-`walk` 约 **3.0 G/s**、`enumerate` 约 **2.6–2.9 G/s**，相对 8 核 CPU
-聚合约 30×；满载时 GPU busy 约 76–84%，`sclk` 2.7 GHz。
+`walk` 约 **3.7–3.8 G/s**、`enumerate` 约 **3.1–3.6 G/s**，相对 8 核 CPU
+聚合约 40×；4 批预取后 GPU busy 约 85–90%，`sclk` 2.7 GHz。
 
 Vulkan 后端由 GLSL 内核（glslangValidator + spirv-opt）和 C shim 组成，
 通过 ctypes 暴露同样的 `index_scores_compact` 接口。同一台 Radeon 780M 上
-完整 `walk` 约 **2.15 G/s**、`enumerate` 约 **1.9–2.0 G/s**，当前约为
-OpenCL 的 70%；流水线优化与同条件对比见 `docs/TODO.md`。
+完整 `walk` 约 **2.3–2.5 G/s**、`enumerate` 约 **2.1–2.3 G/s**，当前约为
+OpenCL 的 65–70%。
+
+同一台 APU 上 CPU+GPU 并行是负面结果：GPU-only 约 3.82 G/s，加入 1/2/4/7 个
+CPU worker 后总吞吐为 3.80/3.19/2.72/3.25 G/s；CPU 会与 GPU 争功耗和频率。
+详见 `docs/BACKENDS.md §7.4`。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

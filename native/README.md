@@ -85,9 +85,10 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 完整 `enumerate`/`walk` 的批内 bookkeeping 已整批完成，实测约 12–13 M/s
 （AVX-512），与裸评分基本同速。
 
-GPU（Radeon 780M）完整搜索：OpenCL `walk`/`enumerate` 约 3.0/2.6–2.9 G/s；
-Vulkan `walk`/`enumerate` 约 2.15/1.9–2.0 G/s。
-剩余优化：OpenCL/Vulkan 流水线、CPU+GPU 并行；ARM NEON/SVE、RISC-V RVV。
+GPU（Radeon 780M）4 批预取后完整搜索：OpenCL `walk`/`enumerate` 约
+3.8/3.1–3.6 G/s；Vulkan `walk`/`enumerate` 约 2.3–2.5/2.1–2.3 G/s。
+CPU+GPU 并行为负面结果（同一 APU 争功耗/频率）；剩余优化：ARM NEON/SVE、
+RISC-V RVV。
 
 ## 正确性
 

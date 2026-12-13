@@ -159,13 +159,13 @@ src/md5fp/
   `enumerate`/`walk` 约 13 M/s，与裸评分基本同速。
 - OpenCL 后端（`opencl`）用 ctypes 加载系统 `libOpenCL`，内核完成
   counter/splitmix → MD5 → 前缀比较；`index_scores` 返回 `bytes`，
-  `UNROLL=4`、16 MiB 批量；score 内核内做 per-workgroup max。Radeon 780M 上
-  完整 `walk` 约 3.0 G/s、`enumerate` 约 2.6–2.9 G/s。`digest_hex` 仍委托
+  `UNROLL=4`、16 MiB 批量、4 批预取；score 内核内做 per-workgroup max。
+  Radeon 780M 上完整 `walk` 约 3.7–3.8 G/s、`enumerate` 约 3.1–3.6 G/s。`digest_hex` 仍委托
   hashlib，GPU 热路径用 `md5fp bench --index-trials` 测。
 - Vulkan 后端（`vulkan`）由 GLSL 内核 + C shim 组成（`native/vulkan/`），
   ctypes 加载 `libmd5fp_vulkan.so`；每 work-item 8 个候选、local_size=256，
-  8 MiB 批量。Radeon 780M 上完整 `walk` 约 2.15 G/s、`enumerate` 约
-  1.9–2.0 G/s。构建需要 `libvulkan-dev`、`glslang-tools`、`spirv-tools`。
+  8 MiB 批量、4 批预取。Radeon 780M 上完整 `walk` 约 2.3–2.5 G/s、
+  `enumerate` 约 2.1–2.3 G/s。构建需要 `libvulkan-dev`、`glslang-tools`、`spirv-tools`。
   优先级：`opencl`(40) > `vulkan`(39) > `native_rust`(30) > `native_c`(20) >
   `native_cpp`(15) > `python`(0)。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
@@ -176,8 +176,8 @@ src/md5fp/
   worker 传 `--flush-every 0 --flush-seconds 5`；8 个 `native_rust` worker
   聚合实测约 91 M/s（每 10 万次 flush 会降到 56–60 M/s）。
 - 当前开发机（AMD Radeon 780M）的 GPU 路线：OpenCL / Rusticl 与 Vulkan
-  均已完成；下一步做两者的批间流水线，并测试 CPU+GPU 并行；ARM/RISC-V
-  向量后端等硬件就绪后再做。
+  均已完成，批间预取也已接入；CPU+GPU 并行在同一 APU 上是负面结果
+  （争功耗/频率，GPU-only 最高）。ARM/RISC-V 向量后端等硬件就绪后再做。
 - 未完成的设计、阶段计划与开放问题记录在 `docs/TODO.md`；完成一项就更新状态。
 - `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
   后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。

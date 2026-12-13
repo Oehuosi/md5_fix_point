@@ -139,7 +139,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。
 - **阶段**：Phase 4（已完成）。
 
-### 1.4.4 批间流水线与 CPU+GPU 并行（下一步）
+### 1.4.4 批间流水线与 CPU+GPU 并行（已完成）
 
 - **做什么**：
   1. OpenCL / Vulkan 都做双缓冲或 K 批预取：提交第 N+1 批后再等待第 N 批
@@ -151,7 +151,16 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   - 命中时丢弃尚未处理的预取批次，保持 `trials`/`next_index` 语义；
   - pool 侧用实测权重（GPU 约 2–3 G/s，native_rust 约 13 M/s）。
 - **验收**：吞吐高于单批最大值；命中、续跑、`max_trials` 与逐项一致。
-- **阶段**：Phase 4（进行中）。
+- **结果**（OpenCL / Vulkan，4 批预取）：
+  - OpenCL 完整 `walk` 3025 → **3821 M/s**，`enumerate` 2648–2927 →
+    3057–3558 M/s；GPU busy 85–90%，主机 CPU 约 10%。
+  - Vulkan 完整 `walk` 2145 → **2464 M/s**，`enumerate` 1918–2014 →
+    2146–2343 M/s；GPU busy 74–98%。
+  - 命中、`max_trials`、续跑语义均已验证。
+- **CPU+GPU 并行（负面结果）**：同一 APU 上 GPU-only 3817 M/s；
+    +1/2/4/7 个 CPU worker 分别为 3801/3189/2718/3247 M/s。CPU 与 GPU 争
+    功耗/频率，总吞吐不升反降；GPU-only 最高。
+- **阶段**：Phase 4（已完成）。
 
 ### 1.5 校验策略
 
@@ -205,18 +214,18 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   - `index_scores_compact` 在 GPU 上归约批内最大值，未命中时不回传整批；
   - `UNROLL=4`、16 MiB 自动批量、优先级 40；
   - score 内核内做 per-workgroup max，第二个内核只归约 256 KB；
-  - 实测完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s；GPU busy 76–84%，
-    sclk 2.7 GHz。
+  - 4 批预取；实测完整 `walk` 3821 M/s、`enumerate` 3057–3558 M/s；
+    GPU busy 85–90%，sclk 2.7 GHz。
 - **Vulkan（已完成）**：GLSL 内核 `native/vulkan/md5.comp` 经
   `glslangValidator` + `spirv-opt -O` 生成 SPIR-V，嵌入 C shim；
   C shim 管理实例/设备/管线/描述符/命令缓冲。
   - 每 work-item 8 个连续候选，`local_size=256`，8 MiB 自动批量；
-  - `index_scores_compact` 在 workgroup 内归约，C 侧只读 group_max；
-  - 实测完整 `walk` 2145 M/s、`enumerate` 1918–2014 M/s。
-- **下一步：批间流水线**（OpenCL 与 Vulkan）：双缓冲/多批预取，把主机
-  处理上一批的时间与 GPU 计算下一批重叠，目标把 GPU busy 推到 90%+。
-- **下一步：CPU+GPU 并行**：用 `md5fp pool` 同时跑 GPU（opencl 或 vulkan）
-  与若干 `native_rust` worker，测量组合吞吐与最优权重。
+  - 4 批预取；`index_scores_compact` 在 workgroup 内归约，C 侧只读 group_max；
+  - 实测完整 `walk` 2464 M/s、`enumerate` 2146–2343 M/s。
+- **批间预取已完成**：OpenCL/Vulkan 都使用 4 批预取；OpenCL GPU busy
+  85–90%。
+- **CPU+GPU 并行是负面结果**：同一 APU 上 CPU 与 GPU 争功耗/频率，
+  GPU-only（约 3.82 G/s）最高。
 - **NPU**：`/dev/accel` 不存在，本机暂无可接入的 NPU/DSA。
 
 每个后端接入流程见 [`BACKENDS.md §9`](BACKENDS.md)。
@@ -235,7 +244,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | P-0001 | 截断映射全图统计 | ✅（d=5/6/7，含 K=100 对照） | 可选：suffix/pad 在 d=7 的更多对照 |
 | P-0002 | 真实轨道抽样 | ✅ | — |
 | P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
-| P-0004 | 吞吐标定 | ✅（标定） | GPU 跑完整 k=10（约 18 分钟）/k=11（约 5 小时）⏳ |
+| P-0004 | 吞吐标定 | ✅（标定） | GPU 跑完整 k=10（约 5 分钟）/k=11（约 1.3 小时）⏳ |
 | P-0005 | 多后端吞吐基准 | ✅（x86 + OpenCL + Vulkan） | 每接一个后端填入 `artifacts/backends.json` ⏳ |
 
 新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。

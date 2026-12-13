@@ -87,8 +87,8 @@
         "python": 0.88,
         "native_c": 11.59,
         "native_rust": 13.0,
-        "opencl": 2648.0,
-        "vulkan": 1918.0
+        "opencl": 3057.0,
+        "vulkan": 2146.0
       }
     },
     "enumerate_counter": {
@@ -98,8 +98,8 @@
         "python": 1.95,
         "native_c": 11.56,
         "native_rust": 12.99,
-        "opencl": 2927.0,
-        "vulkan": 2014.0
+        "opencl": 3558.0,
+        "vulkan": 2343.0
       }
     },
     "walk_counter": {
@@ -109,11 +109,11 @@
         "python": 1.91,
         "native_c": 11.66,
         "native_rust": 13.07,
-        "opencl": 3025.0,
-        "vulkan": 2145.0
+        "opencl": 3821.0,
+        "vulkan": 2464.0
       }
     },
-    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。OpenCL/Rusticl 完整 walk 约 3.0 G/s、enumerate 约 2.6–2.9 G/s；Vulkan/RADV 完整 walk 约 2.15 G/s、enumerate 约 1.9–2.0 G/s。GPU 满载时 radeontop busy 约 76–84%，sclk 2.7 GHz。优先级：opencl(40) > vulkan(39) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；CPU 裸 index_scores 最高 13.58 M/s（Rust AVX-512）。GPU 批间预取（OpenCL 4 批、Vulkan 4 批）后：OpenCL 完整 walk 约 3.7–3.8 G/s、enumerate 3.1–3.6 G/s；Vulkan 完整 walk 约 2.3–2.5 G/s、enumerate 2.1–2.3 G/s。优先级：opencl(40) > vulkan(39) > native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
   "opencl": {
     "device": "AMD Radeon 780M Graphics (radeonsi, phoenix; Rusticl, OpenCL 3.0)",
@@ -130,12 +130,14 @@
       "splitmix_mhps": 2791.0
     },
     "full_search": {
-      "walk_counter_mhps": 3025.0,
-      "enumerate_counter_mhps": 2927.0,
-      "enumerate_splitmix_mhps": 2648.0
+      "walk_counter_mhps": 3821.0,
+      "enumerate_counter_mhps": 3558.0,
+      "enumerate_splitmix_mhps": 3057.0
     },
-    "monitoring": "radeontop: gpu 76-84%, sclk 2.7 GHz; CPU 进程约 20%",
-    "note": "index_scores 返回 bytes；GPU 热路径用 index_scores_compact。score 内核在输出后做 workgroup 内归约，写 group_max（每 group 1 个 uint）；第二个内核只归约 256KB 的 group_max，不再重扫整批分数。16 MiB 批次、UNROLL=4、local=64 最佳；每 work-item 4 个候选。"
+    "monitoring": "radeontop: gpu 85-90%, sclk 2.7 GHz; 主机 CPU 约 10%",
+    "note": "index_scores 返回 bytes；GPU 热路径用 index_scores_compact。score 内核在输出后做 workgroup 内归约，写 group_max（每 group 1 个 uint）；第二个内核只归约 256KB 的 group_max，不再重扫整批分数。16 MiB 批次、UNROLL=4、local=64 最佳；每 work-item 4 个候选。",
+    "index_scores_compact_many_mhps": 3931.0,
+    "prefetch_batches": 4
   },
   "pool": {
     "workers": 8,
@@ -174,11 +176,22 @@
       "splitmix_mhps": 2126.7
     },
     "full_search": {
-      "walk_counter_mhps": 2145.0,
-      "enumerate_counter_mhps": 2014.0,
-      "enumerate_splitmix_mhps": 1918.0
+      "walk_counter_mhps": 2464.0,
+      "enumerate_counter_mhps": 2343.0,
+      "enumerate_splitmix_mhps": 2146.0
     },
-    "monitoring": "待与 OpenCL 同条件复测",
-    "note": "GLSL 内核经 glslangValidator 编译、spirv-opt -O 优化后嵌入 C shim；每 work-item 8 个候选，local_size=256。"
+    "monitoring": "radeontop: gpu 74-98%（波动）, sclk 2.7 GHz; 主机 CPU 约 15%",
+    "note": "GLSL 内核经 glslangValidator 编译、spirv-opt -O 优化后嵌入 C shim；每 work-item 8 个候选，local_size=256。",
+    "index_scores_compact_many_mhps": 2615.0,
+    "prefetch_batches": 4
+  },
+  "pool_gpu_cpu": {
+    "trials": 100000000000,
+    "gpu_only_mhps": 3817.0,
+    "gpu_plus_1_cpu_mhps": 3801.0,
+    "gpu_plus_2_cpu_mhps": 3189.0,
+    "gpu_plus_4_cpu_mhps": 2718.0,
+    "gpu_plus_7_cpu_mhps": 3247.0,
+    "note": "同一台 APU 上 CPU worker 与 GPU 争功耗/频率；GPU-only 最高，增加 CPU worker 不会提升总吞吐，2 个以上明显下降。"
   }
 }
