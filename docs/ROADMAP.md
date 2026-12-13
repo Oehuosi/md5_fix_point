@@ -21,7 +21,7 @@
   约 3025 M/s、`enumerate` 2648–2927 M/s，GPU busy 76–84%；
 - Phase 4 的 **Vulkan / RADV**：已完成；完整 `walk` 约 2145 M/s、
   `enumerate` 1918–2014 M/s；
-- OpenCL/Vulkan 4 批预取：已完成（OpenCL `walk` 3821 M/s、Vulkan 2464 M/s）；
+- OpenCL/Vulkan 批间预取：已完成（OpenCL 16 批，`walk` 4030 M/s；Vulkan 8 批，2569 M/s）；
 - CPU+GPU 并行：负面结果（同一 APU 争功耗/频率，GPU-only 最高）；
 - 当前下一步：ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做；
   独显机器上再评估 CPU+GPU 并行。
@@ -51,8 +51,8 @@
 **实测吞吐**（开发机，AMD Ryzen 7 7840H + Radeon 780M）：纯 Python 单核
 `counter` 1.94 M/s、8 物理核聚合 15.3 M/s；原生 AVX-512 单核约 11.7–13.1 M/s，
 8 worker pool 聚合约 **91 M/s**；OpenCL/Rusticl 完整搜索约 **3.0 G/s**。
-按 GPU 吞吐推算（期望值）：$k=10$ 约 5 分钟，$k=11$ 约 1.3 小时，$k=12$ 约 21 小时，$k=13$ 约
-14 天；中位数约为期望的 0.69 倍。
+按 GPU 吞吐推算（期望值）：$k=10$ 约 4.6 分钟，$k=11$ 约 1.2 小时，$k=12$ 约 19.5 小时，$k=13$ 约
+13 天；中位数约为期望的 0.69 倍。
 
 **验收**：P-0001 / P-0002 / P-0003 完成并给出与理论模型的定量对比（已完成）；
 P-0004 的完整搜索在 Phase 2 后放到部署机执行。
