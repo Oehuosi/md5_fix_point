@@ -134,6 +134,16 @@ class NativeBackend(Backend):
             has_avx2.restype = ctypes.c_int
             self.has_avx2 = bool(has_avx2())
 
+        self.has_avx512 = False
+        try:
+            has_avx512 = library.md5fp_has_avx512
+        except AttributeError:
+            pass
+        else:
+            has_avx512.argtypes = []
+            has_avx512.restype = ctypes.c_int
+            self.has_avx512 = bool(has_avx512())
+
         # 单线程搜索路径复用同一缓冲区；不要跨线程共享同一个实例。
         self._out = ctypes.create_string_buffer(33)
 
@@ -191,6 +201,7 @@ class NativeBackend(Backend):
     def info(self) -> dict:
         payload = super().info()
         payload["has_avx2"] = self.has_avx2
+        payload["has_avx512"] = self.has_avx512
         return payload
 
     @classmethod

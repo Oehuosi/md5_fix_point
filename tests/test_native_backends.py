@@ -63,7 +63,7 @@ class NativeBackendTests(unittest.TestCase):
         from md5fp.search.enumerate import candidate
 
         starts = [0, 2**64 - 3, 2**128 - 30]
-        for impl in ("scalar", "multibuffer", "avx2"):
+        for impl in ("scalar", "multibuffer", "avx2", "avx512"):
             os.environ["MD5FP_IMPL"] = impl
             try:
                 for cls in NATIVE:
