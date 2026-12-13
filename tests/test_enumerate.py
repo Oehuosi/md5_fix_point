@@ -81,6 +81,39 @@ class RunTests(unittest.TestCase):
         self.assertEqual(second["best_input"], one_shot["best_input"])
         self.assertEqual(second["best_digest"], one_shot["best_digest"])
 
+    def test_batch_matches_single(self):
+        common = dict(target_k=2, max_trials=20000, mode="counter")
+        single = run_enumerate(EnumerateConfig(batch_size=1, **common))
+        batched = run_enumerate(EnumerateConfig(batch_size=4096, **common))
+        for key in (
+            "hit",
+            "trials",
+            "next_index",
+            "best_score",
+            "best_input",
+            "best_digest",
+        ):
+            self.assertEqual(single[key], batched[key], key)
+
+    def test_batch_resume_matches_one_shot(self):
+        one_shot = run_enumerate(
+            EnumerateConfig(target_k=30, max_trials=5000, batch_size=4096)
+        )
+        first = run_enumerate(
+            EnumerateConfig(target_k=30, max_trials=2000, batch_size=4096)
+        )
+        second = run_enumerate(
+            EnumerateConfig(
+                target_k=30,
+                start_index=first["next_index"],
+                max_trials=3000,
+                batch_size=4096,
+            ),
+            resume_state=first,
+        )
+        for key in ("trials", "next_index", "best_score", "best_input", "best_digest"):
+            self.assertEqual(one_shot[key], second[key], key)
+
     def test_writes_hit_record(self):
         import tempfile
         from pathlib import Path

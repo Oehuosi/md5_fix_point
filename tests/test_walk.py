@@ -107,6 +107,82 @@ class RunTests(unittest.TestCase):
             self.assertEqual(status["trials"], 2000)
             self.assertEqual(status["state"], "completed")
 
+    def test_batch_matches_single(self):
+        with tempfile.TemporaryDirectory() as tmp_a, tempfile.TemporaryDirectory() as tmp_b:
+            single = self._args(
+                tmp_a, start="0", end="30000", target_k="2", batch_size="1"
+            )
+            batched = self._args(
+                tmp_b, start="0", end="30000", target_k="2", batch_size="4096"
+            )
+            walk.run_from_namespace(single)
+            walk.run_from_namespace(batched)
+
+            sa = json.loads((Path(tmp_a) / "status.json").read_text(encoding="utf-8"))
+            sb = json.loads((Path(tmp_b) / "status.json").read_text(encoding="utf-8"))
+            for key in (
+                "state",
+                "next_index",
+                "trials",
+                "hits",
+                "best_score",
+                "best_input",
+                "best_digest",
+            ):
+                self.assertEqual(sa[key], sb[key], key)
+
+            hits_a = [
+                r["index"]
+                for r in read_jsonl(Path(tmp_a) / "results.jsonl")
+                if r["kind"] == "hit"
+            ]
+            hits_b = [
+                r["index"]
+                for r in read_jsonl(Path(tmp_b) / "results.jsonl")
+                if r["kind"] == "hit"
+            ]
+            self.assertEqual(hits_a, hits_b)
+
+    def test_batch_resume_matches_one_shot(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp_one,
+            tempfile.TemporaryDirectory() as tmp_resume,
+        ):
+            one = self._args(
+                tmp_one, start="0", end="20000", target_k="2", batch_size="4096"
+            )
+            walk.run_from_namespace(one)
+
+            first = self._args(
+                tmp_resume,
+                start="0",
+                end="20000",
+                target_k="2",
+                batch_size="4096",
+                max_trials="100",
+            )
+            walk.run_from_namespace(first)
+            status = json.loads(
+                (Path(tmp_resume) / "status.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(status["state"], "paused")
+
+            second = self._args(
+                tmp_resume,
+                end="20000",
+                target_k="2",
+                batch_size="4096",
+                max_trials="20000",
+                resume=True,
+            )
+            walk.run_from_namespace(second)
+
+            sa = json.loads((Path(tmp_one) / "status.json").read_text(encoding="utf-8"))
+            sb = json.loads((Path(tmp_resume) / "status.json").read_text(encoding="utf-8"))
+            self.assertEqual(sb["state"], "completed")
+            for key in ("next_index", "trials", "hits", "best_score"):
+                self.assertEqual(sa[key], sb[key], key)
+
     def test_stop_on_hit(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = self._args(

@@ -69,6 +69,7 @@ class EnumerateConfig:
     mode: str = "splitmix"
     seed: int = 0
     checkpoint_every: int = 100_000
+    batch_size: int = 0  # 0 = 自动（支持批量的后端用 4096，否则逐项）
 
     def __post_init__(self) -> None:
         if not 1 <= self.target_k <= 32:
@@ -77,6 +78,8 @@ class EnumerateConfig:
             raise ValueError("start_index 不能为负")
         if self.max_trials is not None and self.max_trials < 0:
             raise ValueError("max_trials 不能为负")
+        if self.batch_size < 0:
+            raise ValueError("batch_size 不能为负")
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -155,6 +158,7 @@ def run_enumerate(
             "next_index": index,
             "trials": trials,
             "run_trials": run_trials,
+            "batch_size": batch_size,
             "hit": hit,
             "best_score": best_score,
             "best_input": best_input,
@@ -168,55 +172,128 @@ def run_enumerate(
         stop = min(stop, index + max_trials)
     cp = common_prefix
 
-    while index < stop:
-        text = make_text(index)
-        digest = digest_hex(text.encode("ascii"))
-        # 快速路径：首字符不同时公共前缀必为 0，省去逐字符比较。
-        # 逐字符比较只占约 1/16 的迭代，整体吞吐因此接近翻倍。
-        score = cp(text, digest) if text[0] == digest[0] else 0
+    batch_size = config.batch_size
+    if batch_size <= 0:
+        batch_size = 4096 if getattr(backend, "supports_batch", False) else 1
 
-        if score > best_score:
-            best_score, best_input, best_digest = score, text, digest
-
-        index += 1
-        trials += 1
-        run_trials += 1
-
-        if score >= target_k:
-            hit = True
-            if result_writer is not None:
-                result_writer.write(
-                    {
-                        "kind": "prefix_hit",
-                        "target_k": config.target_k,
-                        "score": score,
-                        "input": text,
-                        "digest": digest,
-                        "index": index - 1,
-                        "mode": config.mode,
-                        "seed": config.seed,
-                    }
+    if batch_size > 1:
+        while index < stop:
+            size = min(batch_size, stop - index)
+            texts = [make_text(index + offset) for offset in range(size)]
+            scores = backend.score_many(texts, target_k)
+            if len(scores) != size:
+                raise RuntimeError(
+                    f"后端 {backend.name} 的 score_many 返回 {len(scores)} 个结果，"
+                    f"期望 {size}"
                 )
-            break
 
-        if (
-            checkpoint is not None
-            and checkpoint_every
-            and run_trials % checkpoint_every == 0
-        ):
-            state = {
-                "kind": "enumerate",
-                "config": config.to_dict(),
-                "next_index": index,
-                "trials": trials,
-                "run_trials": run_trials,
-                "best_score": best_score,
-                "best_input": best_input,
-                "best_digest": best_digest,
-            }
-            checkpoint.save(state)
-            if progress is not None:
-                progress(state)
+            hit_in_batch = False
+            for offset in range(size):
+                text = texts[offset]
+                score = scores[offset]
+
+                if score > best_score:
+                    best_score = score
+                    best_input = text
+                    best_digest = digest_hex(text.encode("ascii"))
+
+                index += 1
+                trials += 1
+                run_trials += 1
+
+                if score >= target_k:
+                    hit = True
+                    if result_writer is not None:
+                        result_writer.write(
+                            {
+                                "kind": "prefix_hit",
+                                "target_k": config.target_k,
+                                "score": score,
+                                "input": text,
+                                "digest": digest_hex(text.encode("ascii")),
+                                "index": index - 1,
+                                "mode": config.mode,
+                                "seed": config.seed,
+                                "batch_size": batch_size,
+                            }
+                        )
+                    hit_in_batch = True
+                    break
+
+                if (
+                    checkpoint is not None
+                    and checkpoint_every
+                    and run_trials % checkpoint_every == 0
+                ):
+                    state = {
+                        "kind": "enumerate",
+                        "config": config.to_dict(),
+                        "next_index": index,
+                        "trials": trials,
+                        "run_trials": run_trials,
+                        "best_score": best_score,
+                        "best_input": best_input,
+                        "best_digest": best_digest,
+                        "batch_size": batch_size,
+                    }
+                    checkpoint.save(state)
+                    if progress is not None:
+                        progress(state)
+
+            if hit_in_batch:
+                break
+    else:
+        while index < stop:
+            text = make_text(index)
+            digest = digest_hex(text.encode("ascii"))
+            # 快速路径：首字符不同时公共前缀必为 0，省去逐字符比较。
+            # 逐字符比较只占约 1/16 的迭代，整体吞吐因此接近翻倍。
+            score = cp(text, digest) if text[0] == digest[0] else 0
+
+            if score > best_score:
+                best_score, best_input, best_digest = score, text, digest
+
+            index += 1
+            trials += 1
+            run_trials += 1
+
+            if score >= target_k:
+                hit = True
+                if result_writer is not None:
+                    result_writer.write(
+                        {
+                            "kind": "prefix_hit",
+                            "target_k": config.target_k,
+                            "score": score,
+                            "input": text,
+                            "digest": digest,
+                            "index": index - 1,
+                            "mode": config.mode,
+                            "seed": config.seed,
+                            "batch_size": 1,
+                        }
+                    )
+                break
+
+            if (
+                checkpoint is not None
+                and checkpoint_every
+                and run_trials % checkpoint_every == 0
+            ):
+                state = {
+                    "kind": "enumerate",
+                    "config": config.to_dict(),
+                    "next_index": index,
+                    "trials": trials,
+                    "run_trials": run_trials,
+                    "best_score": best_score,
+                    "best_input": best_input,
+                    "best_digest": best_digest,
+                    "batch_size": 1,
+                }
+                checkpoint.save(state)
+                if progress is not None:
+                    progress(state)
 
     summary = snapshot(hit=hit)
     if checkpoint is not None:
@@ -230,6 +307,7 @@ def run_enumerate(
                 "best_score": best_score,
                 "best_input": best_input,
                 "best_digest": best_digest,
+                "batch_size": batch_size,
                 "finished": True,
             }
         )
