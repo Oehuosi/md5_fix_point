@@ -11,9 +11,9 @@
 - Phase 1 实验：P-0001 / P-0002 / P-0003 完成，P-0004 吞吐标定完成；
 - 多后端框架骨架与 `md5fp pool` 进程级协调器：已完成；
 - Phase 2 的 C/C++/Rust **标量后端与批量 ABI**：已完成；
-- Phase 3 的批量化、索引评分下沉、**8 路 multi-buffer 与 AVX2（C/C++/Rust）**：
-  已完成（裸 `index_scores` splitmix：Rust 6.49 → 12.74 M/s）；
-- 当前下一步：AVX-512 / NEON / RVV。
+- Phase 3 的批量化、索引评分下沉、**8 路 multi-buffer、AVX2 与 AVX-512
+  （C/C++/Rust）**：已完成（裸 `index_scores` splitmix：Rust 6.44 → 13.58 M/s）；
+- 当前下一步：ARM NEON / SVE、RISC-V RVV。
 
 ---
 
@@ -83,7 +83,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 - [x] 8 路 multi-buffer 标量（C/Rust）
 - [x] x86 AVX2（C/C++），运行时 CPU 特性探测与回退
-- [ ] x86 AVX-512
+- [x] x86 AVX-512（16 路，C/C++/Rust）
 - [ ] ARM NEON / SVE
 - [ ] RISC-V RVV
 - [x] Rust AVX2
