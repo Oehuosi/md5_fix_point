@@ -35,7 +35,7 @@ macOS 产出 `.dylib`，Windows 产出 `.dll`（当前构建脚本主要验证 L
 
 - **scalar**：一次处理一条消息；
 - **multi-buffer**：8 路交错，填满流水线（C/Rust）；
-- **AVX2**：x86 上 8 路 SIMD（C/C++；运行时 `__builtin_cpu_supports` 探测）。
+- **AVX2**：x86 上 8 路 SIMD（C/C++/Rust；运行时 CPU 特性探测）。
 
 可用环境变量 `MD5FP_IMPL=scalar|multibuffer|avx2` 强制某条路径，便于测试与基准；
 未知值或不可用的 AVX2 会回退到 multi-buffer。
@@ -68,11 +68,11 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 
 | 后端 | scalar | multi-buffer | AVX2 |
 |---|---:|---:|---:|
-| C | 5.57 M/s | 8.40 M/s | **11.35 M/s** |
-| Rust | 6.40 M/s | 6.98 M/s | — |
+| C | 5.57 M/s | 8.40 M/s | 11.35 M/s |
+| Rust | 6.49 M/s | 6.88 M/s | **12.74 M/s** |
 
-完整 `enumerate` 会叠加 Python 的逐项 bookkeeping，实测约 6.4 M/s（AVX2）。
-剩余优化：AVX-512、ARM NEON/SVE、RISC-V RVV、Rust AVX2。
+完整 `enumerate` 会叠加 Python 的逐项 bookkeeping，实测约 7 M/s（AVX2）。
+剩余优化：AVX-512、ARM NEON/SVE、RISC-V RVV。
 
 ## 正确性
 

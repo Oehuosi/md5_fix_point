@@ -158,8 +158,8 @@ running ──(到达 end)──────────▶ completed (reason=en
 | 后端 | 吞吐 |
 |---|---:|
 | 内置 `python` | 1.70 M trials/s |
-| `native_rust`（multi-buffer） | 3.31 M trials/s |
-| `native_c`（AVX2） | **4.08 M trials/s** |
+| `native_rust`（AVX2） | **4.16 M trials/s** |
+| `native_c`（AVX2） | 4.12 M trials/s |
 
 单进程不启用多线程或多进程，因此对边缘设备的 CPU/内存占用是可控且可预测的。
 `--batch-size 0` 会在后端支持批量时自动启用（当前为原生后端）。

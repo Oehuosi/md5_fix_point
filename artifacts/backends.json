@@ -50,8 +50,8 @@
       "mode": "splitmix",
       "mhps": {
         "python": 0.88,
-        "native_rust": 4.87,
-        "native_c": 6.42
+        "native_c": 6.5,
+        "native_rust": 7.09
       }
     },
     "enumerate_counter": {
@@ -59,8 +59,8 @@
       "mode": "counter",
       "mhps": {
         "python": 1.95,
-        "native_rust": 4.82,
-        "native_c": 6.62
+        "native_c": 6.57,
+        "native_rust": 7.0
       }
     },
     "walk_counter": {
@@ -68,11 +68,11 @@
       "mode": "counter",
       "mhps": {
         "python": 1.7,
-        "native_rust": 3.31,
-        "native_c": 4.08
+        "native_c": 4.12,
+        "native_rust": 4.16
       }
     },
-    "notes": "native_c 在 x86 上自动走 AVX2；搜索层受 Python 逐项 bookkeeping 限制，完整搜索约 6.5 M/s，裸 index_scores 可达 11.35 M/s。优先级按实测调整：native_c(30) > native_cpp(20) > native_rust(10) > python(0)。"
+    "notes": "Rust AVX2 已实现，裸评分 12.74 M/s，略高于 C 的 11.35；完整搜索受 Python bookkeeping 限制约 7 M/s。优先级按实测：native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
   "index_scores_impls": {
     "unit": "M/s, splitmix, direct index_scores, 10,000,000 trials",
@@ -82,8 +82,9 @@
       "avx2": 11.35
     },
     "native_rust": {
-      "scalar": 6.4,
-      "multibuffer": 6.98
+      "scalar": 6.49,
+      "multibuffer": 6.88,
+      "avx2": 12.74
     },
     "note": "MD5FP_IMPL=scalar|multibuffer|avx2 可强制实现；native_c 在 x86 上自动选 AVX2。"
   }
