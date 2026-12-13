@@ -83,7 +83,7 @@ class VulkanBackend(Backend):
     supports_index_scores = True
     supports_index_scores_compact = True
     preferred_batch_size = 1 << 23
-    prefetch_batches = 4
+    prefetch_batches = 8
 
     @classmethod
     def is_available(cls) -> bool:
