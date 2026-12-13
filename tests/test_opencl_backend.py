@@ -85,6 +85,21 @@ class OpenCLBackendTests(unittest.TestCase):
         self.assertEqual(batch_max, max(scores))
         self.assertEqual(list(returned), scores)
 
+    def test_index_scores_compact_many(self):
+        start = 123456
+        count = 512
+        batches = 3
+        many = self.backend.index_scores_compact_many(
+            start, count, batches, "counter", 0, 1
+        )
+        single = [
+            self.backend.index_scores_compact(
+                start + i * count, count, "counter", 0, 1
+            )
+            for i in range(batches)
+        ]
+        self.assertEqual(many, single)
+
     def test_index_scores_compact_empty(self):
         self.assertEqual(self.backend.index_scores_compact(0, 0, "counter"), (0, b""))
 

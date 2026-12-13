@@ -27,6 +27,7 @@
 #define MD5FP_VULKAN_UNROLL 8u
 #endif
 #define MAX_ERROR 512
+#define MAX_SLOTS 4
 
 typedef struct {
     int initialized;
@@ -48,19 +49,19 @@ typedef struct {
     VkPipelineLayout pipeline_layout;
     VkPipeline pipeline;
     VkDescriptorPool descriptor_pool;
-    VkDescriptorSet descriptor_set;
+    VkDescriptorSet descriptor_set[MAX_SLOTS];
 
-    VkBuffer scores_buffer;
-    VkDeviceMemory scores_memory;
-    void *scores_map;
-    VkDeviceSize scores_capacity;
+    VkBuffer scores_buffer[MAX_SLOTS];
+    VkDeviceMemory scores_memory[MAX_SLOTS];
+    void *scores_map[MAX_SLOTS];
+    VkDeviceSize scores_capacity[MAX_SLOTS];
 
-    VkBuffer group_buffer;
-    VkDeviceMemory group_memory;
-    void *group_map;
-    VkDeviceSize group_capacity;
+    VkBuffer group_buffer[MAX_SLOTS];
+    VkDeviceMemory group_memory[MAX_SLOTS];
+    void *group_map[MAX_SLOTS];
+    VkDeviceSize group_capacity[MAX_SLOTS];
 
-    uint64_t cached_count;
+    uint64_t cached_count[MAX_SLOTS];
 } context_t;
 
 static context_t g_ctx;
@@ -153,28 +154,30 @@ static int ensure_buffer(VkBuffer *buffer, VkDeviceMemory *memory, void **map,
 }
 
 static int update_descriptors(void) {
-    VkDescriptorBufferInfo scores_info;
-    scores_info.buffer = g_ctx.scores_buffer;
-    scores_info.offset = 0;
-    scores_info.range = VK_WHOLE_SIZE;
+    for (int slot = 0; slot < MAX_SLOTS; ++slot) {
+        VkDescriptorBufferInfo scores_info;
+        scores_info.buffer = g_ctx.scores_buffer[slot];
+        scores_info.offset = 0;
+        scores_info.range = VK_WHOLE_SIZE;
 
-    VkDescriptorBufferInfo group_info;
-    group_info.buffer = g_ctx.group_buffer;
-    group_info.offset = 0;
-    group_info.range = VK_WHOLE_SIZE;
+        VkDescriptorBufferInfo group_info;
+        group_info.buffer = g_ctx.group_buffer[slot];
+        group_info.offset = 0;
+        group_info.range = VK_WHOLE_SIZE;
 
-    VkWriteDescriptorSet writes[2];
-    memset(writes, 0, sizeof(writes));
-    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet = g_ctx.descriptor_set;
-    writes[0].dstBinding = 0;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[0].pBufferInfo = &scores_info;
-    writes[1] = writes[0];
-    writes[1].dstBinding = 1;
-    writes[1].pBufferInfo = &group_info;
-    vkUpdateDescriptorSets(g_ctx.device, 2, writes, 0, NULL);
+        VkWriteDescriptorSet writes[2];
+        memset(writes, 0, sizeof(writes));
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = g_ctx.descriptor_set[slot];
+        writes[0].dstBinding = 0;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[0].pBufferInfo = &scores_info;
+        writes[1] = writes[0];
+        writes[1].dstBinding = 1;
+        writes[1].pBufferInfo = &group_info;
+        vkUpdateDescriptorSets(g_ctx.device, 2, writes, 0, NULL);
+    }
     return 0;
 }
 
@@ -369,25 +372,30 @@ static int create_descriptors(void) {
     VkDescriptorPoolSize size;
     memset(&size, 0, sizeof(size));
     size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    size.descriptorCount = 2;
+    size.descriptorCount = 2 * MAX_SLOTS;
 
     VkDescriptorPoolCreateInfo pool_info;
     memset(&pool_info, 0, sizeof(pool_info));
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.maxSets = 1;
+    pool_info.maxSets = MAX_SLOTS;
     pool_info.poolSizeCount = 1;
     pool_info.pPoolSizes = &size;
     VK_TRY(vkCreateDescriptorPool(g_ctx.device, &pool_info, NULL,
                                   &g_ctx.descriptor_pool));
 
+    VkDescriptorSetLayout layouts[MAX_SLOTS];
+    for (int i = 0; i < MAX_SLOTS; ++i) {
+        layouts[i] = g_ctx.set_layout;
+    }
+
     VkDescriptorSetAllocateInfo alloc_info;
     memset(&alloc_info, 0, sizeof(alloc_info));
     alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     alloc_info.descriptorPool = g_ctx.descriptor_pool;
-    alloc_info.descriptorSetCount = 1;
-    alloc_info.pSetLayouts = &g_ctx.set_layout;
+    alloc_info.descriptorSetCount = MAX_SLOTS;
+    alloc_info.pSetLayouts = layouts;
     VK_TRY(vkAllocateDescriptorSets(g_ctx.device, &alloc_info,
-                                    &g_ctx.descriptor_set));
+                                    g_ctx.descriptor_set));
     return 0;
 }
 
@@ -421,15 +429,21 @@ static int ensure_resources_locked(uint64_t count, uint64_t groups) {
     int changed = 0;
     VkDeviceSize scores_size = (VkDeviceSize)count;
     VkDeviceSize group_size = (VkDeviceSize)groups * sizeof(uint32_t);
-    if (ensure_buffer(&g_ctx.scores_buffer, &g_ctx.scores_memory,
-                      &g_ctx.scores_map, &g_ctx.scores_capacity,
-                      scores_size, &changed) != 0) {
-        return -1;
-    }
-    if (ensure_buffer(&g_ctx.group_buffer, &g_ctx.group_memory,
-                      &g_ctx.group_map, &g_ctx.group_capacity,
-                      group_size, &changed) != 0) {
-        return -1;
+    for (int slot = 0; slot < MAX_SLOTS; ++slot) {
+        if (ensure_buffer(&g_ctx.scores_buffer[slot],
+                          &g_ctx.scores_memory[slot],
+                          &g_ctx.scores_map[slot],
+                          &g_ctx.scores_capacity[slot],
+                          scores_size, &changed) != 0) {
+            return -1;
+        }
+        if (ensure_buffer(&g_ctx.group_buffer[slot],
+                          &g_ctx.group_memory[slot],
+                          &g_ctx.group_map[slot],
+                          &g_ctx.group_capacity[slot],
+                          group_size, &changed) != 0) {
+            return -1;
+        }
     }
     if (changed) {
         return update_descriptors();
@@ -457,13 +471,18 @@ const char *md5fp_vulkan_last_error(void) {
     return g_ctx.error;
 }
 
-int md5fp_vulkan_run(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
-                     int mode, uint64_t count, int *max_score) {
-    if (!max_score) {
+int md5fp_vulkan_run_many(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
+                          int mode, uint64_t count, int batches,
+                          int *max_scores) {
+    if (!max_scores) {
         return -1;
     }
     if (count > UINT32_MAX) {
         set_error("count exceeds shader uint range");
+        return -1;
+    }
+    if (batches < 1 || batches > MAX_SLOTS) {
+        set_error("batches outside 1..MAX_SLOTS");
         return -1;
     }
 
@@ -473,7 +492,9 @@ int md5fp_vulkan_run(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
         return -1;
     }
     if (count == 0) {
-        *max_score = 0;
+        for (int i = 0; i < batches; ++i) {
+            max_scores[i] = 0;
+        }
         pthread_mutex_unlock(&g_lock);
         return 0;
     }
@@ -497,27 +518,35 @@ int md5fp_vulkan_run(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
 
     vkCmdBindPipeline(g_ctx.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                       g_ctx.pipeline);
-    vkCmdBindDescriptorSets(g_ctx.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            g_ctx.pipeline_layout, 0, 1, &g_ctx.descriptor_set,
-                            0, NULL);
 
-    struct {
-        uint64_t start_hi;
-        uint64_t start_lo;
-        uint64_t seed;
-        uint32_t mode;
-        uint32_t count;
-    } push;
-    memset(&push, 0, sizeof(push));
-    push.start_hi = start_hi;
-    push.start_lo = start_lo;
-    push.seed = seed;
-    push.mode = (uint32_t)mode;
-    push.count = (uint32_t)count;
-    vkCmdPushConstants(g_ctx.command_buffer, g_ctx.pipeline_layout,
-                       VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    for (int i = 0; i < batches; ++i) {
+        vkCmdBindDescriptorSets(g_ctx.command_buffer,
+                                VK_PIPELINE_BIND_POINT_COMPUTE,
+                                g_ctx.pipeline_layout, 0, 1,
+                                &g_ctx.descriptor_set[i], 0, NULL);
 
-    vkCmdDispatch(g_ctx.command_buffer, (uint32_t)groups, 1, 1);
+        uint64_t add = (uint64_t)i * count;
+        uint64_t batch_lo = start_lo + add;
+        uint64_t batch_hi = start_hi + ((batch_lo < start_lo) ? 1 : 0);
+
+        struct {
+            uint64_t start_hi;
+            uint64_t start_lo;
+            uint64_t seed;
+            uint32_t mode;
+            uint32_t count;
+        } push;
+        memset(&push, 0, sizeof(push));
+        push.start_hi = batch_hi;
+        push.start_lo = batch_lo;
+        push.seed = seed;
+        push.mode = (uint32_t)mode;
+        push.count = (uint32_t)count;
+        vkCmdPushConstants(g_ctx.command_buffer, g_ctx.pipeline_layout,
+                           VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
+                           &push);
+        vkCmdDispatch(g_ctx.command_buffer, (uint32_t)groups, 1, 1);
+    }
 
     VkMemoryBarrier barrier;
     memset(&barrier, 0, sizeof(barrier));
@@ -539,31 +568,49 @@ int md5fp_vulkan_run(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
     VK_TRY_UNLOCK(vkWaitForFences(g_ctx.device, 1, &g_ctx.fence, VK_TRUE,
                                   UINT64_MAX));
 
-    uint32_t *values = (uint32_t *)g_ctx.group_map;
-    uint32_t best = 0;
-    for (uint64_t i = 0; i < groups; ++i) {
-        if (values[i] > best) {
-            best = values[i];
+    for (int i = 0; i < batches; ++i) {
+        uint32_t *values = (uint32_t *)g_ctx.group_map[i];
+        uint32_t best = 0;
+        for (uint64_t g = 0; g < groups; ++g) {
+            if (values[g] > best) {
+                best = values[g];
+            }
         }
+        max_scores[i] = (int)best;
+        g_ctx.cached_count[i] = count;
     }
-    *max_score = (int)best;
-    g_ctx.cached_count = count;
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+int md5fp_vulkan_run(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
+                     int mode, uint64_t count, int *max_score) {
+    int value = 0;
+    int status = md5fp_vulkan_run_many(start_hi, start_lo, seed, mode, count,
+                                       1, &value);
+    if (status == 0 && max_score) {
+        *max_score = value;
+    }
+    return status;
+}
+
+int md5fp_vulkan_read_scores_slot(int slot, uint8_t *out, uint64_t count) {
+    if (!out) {
+        return -1;
+    }
+    pthread_mutex_lock(&g_lock);
+    if (!g_ctx.initialized || slot < 0 || slot >= MAX_SLOTS ||
+        count > g_ctx.scores_capacity[slot] ||
+        count > g_ctx.cached_count[slot]) {
+        set_error("score buffer not ready for requested slot/count");
+        pthread_mutex_unlock(&g_lock);
+        return -1;
+    }
+    memcpy(out, g_ctx.scores_map[slot], (size_t)count);
     pthread_mutex_unlock(&g_lock);
     return 0;
 }
 
 int md5fp_vulkan_read_scores(uint8_t *out, uint64_t count) {
-    if (!out) {
-        return -1;
-    }
-    pthread_mutex_lock(&g_lock);
-    if (!g_ctx.initialized || count > g_ctx.scores_capacity ||
-        count > g_ctx.cached_count) {
-        set_error("score buffer not ready for requested count");
-        pthread_mutex_unlock(&g_lock);
-        return -1;
-    }
-    memcpy(out, g_ctx.scores_map, (size_t)count);
-    pthread_mutex_unlock(&g_lock);
-    return 0;
+    return md5fp_vulkan_read_scores_slot(0, out, count);
 }

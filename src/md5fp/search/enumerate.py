@@ -201,39 +201,123 @@ def run_enumerate(
         else None
     )
 
+    compact_many = (
+        getattr(backend, "index_scores_compact_many", None)
+        if compact_index_scores is not None
+        else None
+    )
+    prefetch_batches = int(getattr(backend, "prefetch_batches", 1) or 1)
+
     if batch_size > 1:
         while index < stop:
             size = min(batch_size, stop - index)
-            base = index
-            texts = None
-            scores = None
-            batch_best = None
-            if compact_index_scores is not None:
-                batch_best, scores = compact_index_scores(
-                    base, size, config.mode, config.seed, target_k
-                )
-            elif use_index_scores:
-                scores = index_scores(base, size, config.mode, config.seed)
+            batch_items = []
+            if (
+                compact_many is not None
+                and prefetch_batches > 1
+                and size == batch_size
+            ):
+                available = min(prefetch_batches, (stop - index) // batch_size)
+                if available > 1:
+                    many = compact_many(
+                        index,
+                        batch_size,
+                        available,
+                        config.mode,
+                        config.seed,
+                        target_k,
+                    )
+                    batch_items = [
+                        (
+                            index + i * batch_size,
+                            batch_size,
+                            batch_max,
+                            scores,
+                            None,
+                        )
+                        for i, (batch_max, scores) in enumerate(many)
+                    ]
 
-            if batch_best is None and (scores is None or len(scores) != size):
-                texts = [make_text(base + offset) for offset in range(size)]
-                scores = backend.score_many(texts, target_k)
-            if batch_best is None and len(scores) != size:
-                raise RuntimeError(
-                    f"后端 {backend.name} 返回 {len(scores)} 个分数，期望 {size}"
-                )
+            if not batch_items:
+                base = index
+                texts = None
+                scores = None
+                batch_best = None
+                if compact_index_scores is not None:
+                    batch_best, scores = compact_index_scores(
+                        base, size, config.mode, config.seed, target_k
+                    )
+                elif use_index_scores:
+                    scores = index_scores(base, size, config.mode, config.seed)
 
-            if batch_best is None:
-                batch_best = max(scores)
-            if batch_best >= target_k:
-                hit_offset = next(
-                    offset for offset in range(size) if scores[offset] >= target_k
-                )
-                processed = hit_offset + 1
-                prefix_best = max(scores[:processed])
-                if prefix_best > best_score:
-                    best_score = prefix_best
-                    best_offset = scores.index(prefix_best)
+                if batch_best is None and (
+                    scores is None or len(scores) != size
+                ):
+                    texts = [
+                        make_text(base + offset) for offset in range(size)
+                    ]
+                    scores = backend.score_many(texts, target_k)
+                if batch_best is None and len(scores) != size:
+                    raise RuntimeError(
+                        f"后端 {backend.name} 返回 {len(scores)} 个分数，期望 {size}"
+                    )
+                if batch_best is None:
+                    batch_best = max(scores)
+                batch_items = [(base, size, batch_best, scores, texts)]
+
+            for base, size, batch_best, scores, texts in batch_items:
+                if batch_best >= target_k:
+                    hit_offset = next(
+                        offset
+                        for offset in range(size)
+                        if scores[offset] >= target_k
+                    )
+                    processed = hit_offset + 1
+                    prefix_best = max(scores[:processed])
+                    if prefix_best > best_score:
+                        best_score = prefix_best
+                        best_offset = scores.index(prefix_best)
+                        text = (
+                            texts[best_offset]
+                            if texts is not None
+                            else make_text(base + best_offset)
+                        )
+                        best_input = text
+                        best_digest = digest_hex(text.encode("ascii"))
+
+                    text = (
+                        texts[hit_offset]
+                        if texts is not None
+                        else make_text(base + hit_offset)
+                    )
+                    index = base + processed
+                    trials += processed
+                    run_trials += processed
+                    hit = True
+                    if result_writer is not None:
+                        result_writer.write(
+                            {
+                                "kind": "prefix_hit",
+                                "target_k": config.target_k,
+                                "score": scores[hit_offset],
+                                "input": text,
+                                "digest": digest_hex(text.encode("ascii")),
+                                "index": base + hit_offset,
+                                "mode": config.mode,
+                                "seed": config.seed,
+                                "batch_size": batch_size,
+                            }
+                        )
+                    break
+
+                if batch_best > best_score:
+                    if scores is None:
+                        # compact 路径只回传了最大值；best 提升不频繁，按需取整批。
+                        scores = index_scores(
+                            base, size, config.mode, config.seed
+                        )
+                    best_score = batch_best
+                    best_offset = scores.index(batch_best)
                     text = (
                         texts[best_offset]
                         if texts is not None
@@ -242,70 +326,35 @@ def run_enumerate(
                     best_input = text
                     best_digest = digest_hex(text.encode("ascii"))
 
-                text = (
-                    texts[hit_offset]
-                    if texts is not None
-                    else make_text(base + hit_offset)
-                )
-                index = base + processed
-                trials += processed
-                run_trials += processed
-                hit = True
-                if result_writer is not None:
-                    result_writer.write(
-                        {
-                            "kind": "prefix_hit",
-                            "target_k": config.target_k,
-                            "score": scores[hit_offset],
-                            "input": text,
-                            "digest": digest_hex(text.encode("ascii")),
-                            "index": base + hit_offset,
-                            "mode": config.mode,
-                            "seed": config.seed,
-                            "batch_size": batch_size,
-                        }
-                    )
+                previous_run_trials = run_trials
+                index = base + size
+                trials += size
+                run_trials += size
+
+                if (
+                    checkpoint is not None
+                    and effective_checkpoint_every
+                    and previous_run_trials // effective_checkpoint_every
+                    != run_trials // effective_checkpoint_every
+                ):
+                    state = {
+                        "kind": "enumerate",
+                        "config": config.to_dict(),
+                        "next_index": index,
+                        "trials": trials,
+                        "run_trials": run_trials,
+                        "best_score": best_score,
+                        "best_input": best_input,
+                        "best_digest": best_digest,
+                        "batch_size": batch_size,
+                    }
+                    checkpoint.save(state)
+                    if progress is not None:
+                        progress(state)
+
+            if hit:
                 break
 
-            if batch_best > best_score:
-                if scores is None:
-                    # compact 路径只回传了最大值；best 提升不频繁，按需取整批。
-                    scores = index_scores(base, size, config.mode, config.seed)
-                best_score = batch_best
-                best_offset = scores.index(batch_best)
-                text = (
-                    texts[best_offset]
-                    if texts is not None
-                    else make_text(base + best_offset)
-                )
-                best_input = text
-                best_digest = digest_hex(text.encode("ascii"))
-
-            previous_run_trials = run_trials
-            index = base + size
-            trials += size
-            run_trials += size
-
-            if (
-                checkpoint is not None
-                and effective_checkpoint_every
-                and previous_run_trials // effective_checkpoint_every
-                != run_trials // effective_checkpoint_every
-            ):
-                state = {
-                    "kind": "enumerate",
-                    "config": config.to_dict(),
-                    "next_index": index,
-                    "trials": trials,
-                    "run_trials": run_trials,
-                    "best_score": best_score,
-                    "best_input": best_input,
-                    "best_digest": best_digest,
-                    "batch_size": batch_size,
-                }
-                checkpoint.save(state)
-                if progress is not None:
-                    progress(state)
     else:
         while index < stop:
             text = make_text(index)

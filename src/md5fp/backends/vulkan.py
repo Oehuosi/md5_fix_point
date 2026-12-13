@@ -47,6 +47,22 @@ def _load():
         ctypes.c_uint64,
     ]
     library.md5fp_vulkan_read_scores.restype = ctypes.c_int
+    library.md5fp_vulkan_run_many.argtypes = [
+        ctypes.c_uint64,
+        ctypes.c_uint64,
+        ctypes.c_uint64,
+        ctypes.c_int,
+        ctypes.c_uint64,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_int),
+    ]
+    library.md5fp_vulkan_run_many.restype = ctypes.c_int
+    library.md5fp_vulkan_read_scores_slot.argtypes = [
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_ubyte),
+        ctypes.c_uint64,
+    ]
+    library.md5fp_vulkan_read_scores_slot.restype = ctypes.c_int
     return library
 
 
@@ -67,6 +83,7 @@ class VulkanBackend(Backend):
     supports_index_scores = True
     supports_index_scores_compact = True
     preferred_batch_size = 1 << 23
+    prefetch_batches = 4
 
     @classmethod
     def is_available(cls) -> bool:
@@ -110,6 +127,16 @@ class VulkanBackend(Backend):
             raise RuntimeError(f"Vulkan run 失败：{error}")
         return int(max_score.value)
 
+    def _read_scores_slot(self, slot: int, count: int) -> bytes:
+        out = (ctypes.c_ubyte * count)()
+        status = self._lib.md5fp_vulkan_read_scores_slot(slot, out, count)
+        if status != 0:
+            error = self._lib.md5fp_vulkan_last_error().decode(
+                "utf-8", "replace"
+            )
+            raise RuntimeError(f"Vulkan read_scores_slot 失败：{error}")
+        return bytes(out)
+
     def _read_scores(self, count: int) -> bytes:
         out = (ctypes.c_ubyte * count)()
         status = self._lib.md5fp_vulkan_read_scores(out, count)
@@ -144,6 +171,51 @@ class VulkanBackend(Backend):
         if batch_max < target_k:
             return batch_max, None
         return batch_max, self._read_scores(count)
+
+    def index_scores_compact_many(
+        self,
+        start_index: int,
+        count: int,
+        batches: int,
+        mode: str,
+        seed: int = 0,
+        target_k: int = 32,
+    ) -> list[tuple[int, bytes | None]]:
+        count, start_index, mode_id = self._prepare(start_index, count, mode)
+        batches = int(batches)
+        if batches < 1:
+            raise ValueError("batches 必须为正")
+        if not 1 <= target_k <= 32:
+            raise ValueError("target_k 必须在 1..32 之间")
+        if count == 0:
+            return [(0, b"") for _ in range(batches)]
+        if start_index + count * batches > _DOMAIN_SIZE:
+            raise ValueError("索引区间超出定义域 [0, 2^128)")
+        max_scores = (ctypes.c_int * batches)()
+        status = self._lib.md5fp_vulkan_run_many(
+            (start_index >> 64) & _MASK64,
+            start_index & _MASK64,
+            seed & _MASK64,
+            mode_id,
+            count,
+            batches,
+            max_scores,
+        )
+        if status != 0:
+            error = self._lib.md5fp_vulkan_last_error().decode(
+                "utf-8", "replace"
+            )
+            raise RuntimeError(f"Vulkan run_many 失败：{error}")
+        results = []
+        for slot in range(batches):
+            batch_max = int(max_scores[slot])
+            scores = (
+                self._read_scores_slot(slot, count)
+                if batch_max >= target_k
+                else None
+            )
+            results.append((batch_max, scores))
+        return results
 
     def info(self) -> dict:
         payload = super().info()
