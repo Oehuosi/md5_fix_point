@@ -145,11 +145,11 @@ md5fp pool --start 0 --end 100000000 --target-k 8 \
            --worker cpu:3 --worker gpu:1 --run-dir runs/pool-demo   # 进程级多后端分片
 ```
 
-原生标量后端通过共享库 + ctypes 接入。单调用受 FFI 与朴素实现限制，
-低于 hashlib；批量 ABI 下 Rust 已略高于 hashlib。搜索层已支持批量
-（`enumerate|walk --batch-size`，`0`=自动），并通过 `index_scores`
-把 splitmix/counter 的"生成→摘要→比较"下沉到原生：
-`enumerate` 上 `splitmix` 约 5×、`counter` 约 2.3× 于 `python`。
+原生后端通过共享库 + ctypes 接入，包含标量、8 路 multi-buffer 与 x86 AVX2
+实现，运行时按 CPU 特性选择。搜索层支持批量并把 splitmix/counter 的
+"生成→摘要→比较"下沉到原生（`index_scores`）：裸评分可达 **11.35 M/s**
+（AVX2），完整 `enumerate` 受 Python bookkeeping 限制约 6.4 M/s，
+`splitmix` 相对 `python` 约 **7.3×**。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

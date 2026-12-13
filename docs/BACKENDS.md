@@ -195,41 +195,43 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 > NPU/DSA 的编程模型通常面向张量算子，MD5 这类整数哈希能否高效映射
 > 需要逐设备评估；框架只要求实现 `digest_hex`/`score_many`，不限制实现方式。
 
-### 7.1 原生标量后端（已实现）
+### 7.1 原生后端：标量 / multi-buffer / AVX2
 
 构建：`python native/build.py`，产物在 `native/build/`（不提交）。
-C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载：
+C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
-```c
-void md5fp_md5_hex(const uint8_t *data, size_t len, char out[33]);
-void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char *out);
-```
+实现路径（运行时自动选择，可用 `MD5FP_IMPL=scalar|multibuffer|avx2` 强制）：
 
-实测（2,000,000 次、32 字节输入、`batch_size=4096`，见
+- **scalar**：一次处理一条消息；
+- **multi-buffer**：8 路交错，填满流水线（C/Rust 都有）；
+- **AVX2**：x86 上 8 路 SIMD（目前 C/C++ 实现；其余平台回退 multi-buffer）。
+
+裸 `index_scores` 实测（splitmix，10,000,000 次，见
 `artifacts/backends.json`）：
 
-| 后端 | 单条 M/s | 批量 M/s |
-|---|---:|---:|
-| `native_c` | 1.689 | 3.581 |
-| `native_cpp` | 1.679 | 3.599 |
-| `native_rust` | 1.763 | **4.033** |
-| `python`（hashlib/OpenSSL） | 3.126 | 3.157 |
+| 后端 | scalar | multi-buffer | AVX2 |
+|---|---:|---:|---:|
+| `native_c` | 5.57 | 8.40 | **11.35** |
+| `native_rust` | 6.40 | 6.98 | —（未实现） |
 
-结论：
-
-- 单条调用受 ctypes FFI 与朴素标量实现影响，**低于** OpenSSL 的 hashlib；
-- 批量 ABI 摊薄 FFI 后，Rust 批量略高于 hashlib；
-- 搜索层已支持批量，原生后端还实现了 `index_scores`（生成→摘要→比较全在原生）；
-- `splitmix` 不再是瓶颈：索引评分下沉后提升约 5.2×；
-- 单缓冲标量本身还需要 multi-buffer/SIMD 才能继续提速。
+`digest_hex` 批量 ABI 仍以单消息实现为主；multi-buffer/AVX2 目前用于
+`index_scores` 搜索热路径。
 
 搜索路径实测：
 
-| 入口 | 模式 | python | native_rust |
-|---|---|---:|---:|
-| `enumerate` | counter | 1.983 M/s | **4.482 M/s** |
-| `enumerate` | splitmix | 0.889 M/s | **4.589 M/s** |
-| `walk` | counter | 1.691 M/s | **3.208 M/s** |
+| 入口 | 模式 | python | native_rust | native_c |
+|---|---|---:|---:|---:|
+| `enumerate` | splitmix | 0.88 M/s | 4.87 M/s | **6.42 M/s** |
+| `enumerate` | counter | 1.95 M/s | 4.82 M/s | **6.62 M/s** |
+| `walk` | counter | 1.70 M/s | 3.31 M/s | **4.08 M/s** |
+
+结论：
+
+- 搜索层仍受 Python 逐项 bookkeeping 限制（完整搜索约 6.5 M/s 上限），
+  裸 `index_scores` 可达 11.35 M/s；
+- 优先级按实测调整：`native_c`(30) > `native_cpp`(20) > `native_rust`(10) > `python`(0)；
+- Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2 尚未实现；
+- 下一步：AVX-512、NEON/SVE、RVV、Rust AVX2。
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。

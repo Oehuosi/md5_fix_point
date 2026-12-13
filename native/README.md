@@ -29,6 +29,17 @@ python native/build.py --only rust
 
 macOS 产出 `.dylib`，Windows 产出 `.dll`（当前构建脚本主要验证 Linux/macOS）。
 
+## 实现路径
+
+`md5fp_index_scores_batch` 在库内自动选择：
+
+- **scalar**：一次处理一条消息；
+- **multi-buffer**：8 路交错，填满流水线（C/Rust）；
+- **AVX2**：x86 上 8 路 SIMD（C/C++；运行时 `__builtin_cpu_supports` 探测）。
+
+可用环境变量 `MD5FP_IMPL=scalar|multibuffer|avx2` 强制某条路径，便于测试与基准；
+未知值或不可用的 AVX2 会回退到 multi-buffer。
+
 ## 库查找顺序
 
 `md5fp.backends.native` 依次查找：
@@ -50,16 +61,18 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 `auto` 会按 `priority` 选择：`native_rust` > `native_cpp` > `native_c` > `python`。
 未构建的原生库不会被注册。
 
-## 性能提示
+## 性能
 
-原生标量实现是**朴素单缓冲**版本，单次调用还叠加了 ctypes 的 FFI 开销，
-因此单条吞吐低于 `hashlib`（OpenSSL 的优化汇编）。批量 ABI 可以摊薄 FFI
-开销，Rust 批量已略高于 `hashlib`。要真正加速搜索，需要：
+搜索层已按批消费，原生侧已有 8 路 multi-buffer 与 x86 AVX2。裸
+`index_scores`（splitmix，10,000,000 次）：
 
-1. 搜索层按批消费 `Backend.score_many`（Phase 3）；
-2. 多缓冲/寄存器交织（multi-buffer）或 SIMD（Phase 3–4）。
+| 后端 | scalar | multi-buffer | AVX2 |
+|---|---:|---:|---:|
+| C | 5.57 M/s | 8.40 M/s | **11.35 M/s** |
+| Rust | 6.40 M/s | 6.98 M/s | — |
 
-当前阶段的目标是**正确的接口与可复现的基准**，不是立刻超越 OpenSSL。
+完整 `enumerate` 会叠加 Python 的逐项 bookkeeping，实测约 6.4 M/s（AVX2）。
+剩余优化：AVX-512、ARM NEON/SVE、RISC-V RVV、Rust AVX2。
 
 ## 正确性
 

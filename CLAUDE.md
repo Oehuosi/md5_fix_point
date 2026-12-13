@@ -146,9 +146,13 @@ src/md5fp/
   单调用受 ctypes FFI 限制，低于 hashlib；批量 ABI 下 Rust 略高于 hashlib。
 - `enumerate` 与 `walk` 已支持批量：`--batch-size 0` 自动（支持批量的后端用
   4096，否则逐项）；批量与逐项结果完全一致，检查点/状态记录实际 `batch_size`。
-  原生后端提供融合批量评分，并实现 `index_scores`：直接对索引区间完成
-  splitmix/counter 生成 → MD5 → 前缀比较。`enumerate` 上 splitmix 约 5×、
-  counter 约 2.3× 于 `python`（`docs/TODO.md §1.4`）。
+  原生后端实现 `index_scores`：直接对索引区间完成 splitmix/counter 生成 →
+  MD5 → 前缀比较。
+- 原生实现包含 scalar / 8 路 multi-buffer / x86 AVX2，运行时按 CPU 特性选择；
+  `MD5FP_IMPL=scalar|multibuffer|avx2` 可强制（测试/基准用）。裸
+  `index_scores`（splitmix）约 11.35 M/s（native_c AVX2）；完整 `enumerate`
+  受 Python bookkeeping 限制约 6.4 M/s。优先级：`native_c`(30) >
+  `native_cpp`(20) > `native_rust`(10) > `python`(0)。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
   和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
   `md5fp pool` 已实现进程级协调：按权重切区间、并发运行 walk 子进程、

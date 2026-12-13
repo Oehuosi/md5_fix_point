@@ -46,29 +46,45 @@
   "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层目前逐项调用后端，批量化在 Phase 3。",
   "search": {
     "enumerate_splitmix": {
-      "trials": 5000000,
+      "trials": 10000000,
       "mode": "splitmix",
       "mhps": {
-        "python": 0.889,
-        "native_rust": 4.589
+        "python": 0.88,
+        "native_rust": 4.87,
+        "native_c": 6.42
       }
     },
     "enumerate_counter": {
-      "trials": 5000000,
+      "trials": 10000000,
       "mode": "counter",
       "mhps": {
-        "python": 1.983,
-        "native_rust": 4.482
+        "python": 1.95,
+        "native_rust": 4.82,
+        "native_c": 6.62
       }
     },
     "walk_counter": {
-      "trials": 5000000,
+      "trials": 10000000,
       "mode": "counter",
       "mhps": {
-        "python": 1.691,
-        "native_rust": 3.208
+        "python": 1.7,
+        "native_rust": 3.31,
+        "native_c": 4.08
       }
     },
-    "notes": "原生 index_scores 在 C/Rust 内完成 索引→splitmix/counter 候选→MD5→前缀比较；splitmix 提升约 5.2×，counter 约 2.3×，walk 约 1.9×。batch_size=0 自动：支持批量的后端用 4096，否则逐项。"
+    "notes": "native_c 在 x86 上自动走 AVX2；搜索层受 Python 逐项 bookkeeping 限制，完整搜索约 6.5 M/s，裸 index_scores 可达 11.35 M/s。优先级按实测调整：native_c(30) > native_cpp(20) > native_rust(10) > python(0)。"
+  },
+  "index_scores_impls": {
+    "unit": "M/s, splitmix, direct index_scores, 10,000,000 trials",
+    "native_c": {
+      "scalar": 5.57,
+      "multibuffer": 8.4,
+      "avx2": 11.35
+    },
+    "native_rust": {
+      "scalar": 6.4,
+      "multibuffer": 6.98
+    },
+    "note": "MD5FP_IMPL=scalar|multibuffer|avx2 可强制实现；native_c 在 x86 上自动选 AVX2。"
   }
 }
