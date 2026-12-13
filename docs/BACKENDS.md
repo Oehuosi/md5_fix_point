@@ -140,8 +140,12 @@ ASCII 版本（便于纯文本环境阅读）：
    流水线融合，减少主机-设备往返。
 
 默认实现都以 `digest_hex` 为原子操作，行为与逐项调用完全一致。
-**本轮 `enumerate` 仍逐项调用后端**；等第一个向量化后端接入时，再把
-`run_enumerate` 改成按批消费 `score_many` 的结果，并用现有测试保证语义不变。
+**`enumerate` 与 `walk` 已支持按批消费**：`--batch-size 0` 自动选择
+（支持批量的后端用 4096，否则逐项）；批量与逐项在 `trials`、`next_index`、
+`best_*`、`hit` 上完全一致（有测试覆盖）。
+
+原生后端还实现了融合批量评分 `md5fp_scores_batch`：在 C/Rust 内直接完成
+MD5 + 前缀比较，避免来回传 hex 字符串。
 
 ## 6. 两种入口如何使用后端
 
@@ -209,8 +213,16 @@ void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char 
 
 - 单条调用受 ctypes FFI 与朴素标量实现影响，**低于** OpenSSL 的 hashlib；
 - 批量 ABI 摊薄 FFI 后，Rust 批量略高于 hashlib；
-- 搜索层目前逐项调用后端，因此原生后端的优势要等 **Phase 3 搜索层批量化**
-  才能体现；单缓冲标量本身也需要 multi-buffer/SIMD 才能继续提速。
+- 搜索层已支持批量；`counter` 模式下原生后端的优势开始体现（下表）；
+- `splitmix` 的候选生成仍在 Python，是当前主要瓶颈；
+- 单缓冲标量本身还需要 multi-buffer/SIMD 才能继续提速。
+
+搜索路径实测（`counter` 模式）：
+
+| 入口 | python | native_rust |
+|---|---:|---:|
+| `enumerate` | 1.978 M/s | **2.961 M/s** |
+| `walk` | 1.695 M/s | **1.966 M/s** |
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。

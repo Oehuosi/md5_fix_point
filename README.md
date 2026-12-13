@@ -146,7 +146,9 @@ md5fp pool --start 0 --end 100000000 --target-k 8 \
 ```
 
 原生标量后端通过共享库 + ctypes 接入。单调用受 FFI 与朴素实现限制，
-低于 hashlib；批量 ABI 下 Rust 已略高于 hashlib，搜索层批量化见 TODO。
+低于 hashlib；批量 ABI 下 Rust 已略高于 hashlib。搜索层已支持批量
+（`enumerate|walk --batch-size`，`0`=自动），`counter` 模式下
+`native_rust` 约 1.5× 于 `python`。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

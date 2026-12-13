@@ -52,6 +52,7 @@ $$
 | `--flush-seconds` | 每隔多少秒写一次状态（默认 5） |
 | `--backend` | `python`（默认，内置零依赖） / `auto` / 已注册后端名 |
 | `--backend-module` | 自定义后端：`module:ClassName`（对象需实现 `digest_hex`） |
+| `--batch-size` | 批量大小；`0`=自动（支持批量的后端用 4096，否则逐项） |
 | `--quiet` | 不打印进度 |
 
 关于 `--start` / `--end` 的解析：
@@ -152,9 +153,15 @@ running ──(到达 end)──────────▶ completed (reason=en
 
 ## 9. 性能
 
-在开发机（AMD Ryzen 7 7840H，单核）实测约 **1.5–1.9 M trials/s**，
-与 `md5fp enumerate --mode counter` 同量级。单进程不启用多线程或多进程，
-因此对边缘设备的 CPU/内存占用是可控且可预测的。
+在开发机（AMD Ryzen 7 7840H，单核、`counter` 模式）实测：
+
+| 后端 | 吞吐 |
+|---|---:|
+| 内置 `python` | 1.695 M trials/s |
+| `native_rust`（批量 4096） | **1.966 M trials/s** |
+
+单进程不启用多线程或多进程，因此对边缘设备的 CPU/内存占用是可控且可预测的。
+`--batch-size 0` 会在后端支持批量时自动启用（当前为原生后端）。
 
 ## 10. 与 `enumerate` 的分工
 
