@@ -176,23 +176,35 @@ def run_enumerate(
     if batch_size <= 0:
         batch_size = 4096 if getattr(backend, "supports_batch", False) else 1
 
+    index_scores = getattr(backend, "index_scores", None)
+    use_index_scores = bool(
+        getattr(backend, "supports_index_scores", False) and index_scores is not None
+    )
+
     if batch_size > 1:
         while index < stop:
             size = min(batch_size, stop - index)
-            texts = [make_text(index + offset) for offset in range(size)]
-            scores = backend.score_many(texts, target_k)
+            base = index
+            texts = None
+            scores = None
+            if use_index_scores:
+                scores = index_scores(base, size, config.mode, config.seed)
+
+            if scores is None or len(scores) != size:
+                texts = [make_text(base + offset) for offset in range(size)]
+                scores = backend.score_many(texts, target_k)
             if len(scores) != size:
                 raise RuntimeError(
-                    f"后端 {backend.name} 的 score_many 返回 {len(scores)} 个结果，"
-                    f"期望 {size}"
+                    f"后端 {backend.name} 返回 {len(scores)} 个分数，期望 {size}"
                 )
 
             hit_in_batch = False
             for offset in range(size):
-                text = texts[offset]
+                current = base + offset
                 score = scores[offset]
 
                 if score > best_score:
+                    text = texts[offset] if texts is not None else make_text(current)
                     best_score = score
                     best_input = text
                     best_digest = digest_hex(text.encode("ascii"))
@@ -204,6 +216,7 @@ def run_enumerate(
                 if score >= target_k:
                     hit = True
                     if result_writer is not None:
+                        text = texts[offset] if texts is not None else make_text(current)
                         result_writer.write(
                             {
                                 "kind": "prefix_hit",
@@ -211,7 +224,7 @@ def run_enumerate(
                                 "score": score,
                                 "input": text,
                                 "digest": digest_hex(text.encode("ascii")),
-                                "index": index - 1,
+                                "index": current,
                                 "mode": config.mode,
                                 "seed": config.seed,
                                 "batch_size": batch_size,
