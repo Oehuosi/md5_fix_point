@@ -22,6 +22,12 @@ void md5fp_md5_hex_batch(const uint8_t *data, size_t count, size_t stride, char 
  * 每个结果写一个字节到 out[count]。用于搜索热路径。 */
 void md5fp_scores_batch(const uint8_t *data, size_t count, size_t stride, uint8_t *out);
 
+/* 融合索引评分：对索引区间 [start, start+count)（128 位，hi/lo）按
+ * mode（0=counter，1=splitmix）生成 32 位 hex 候选，计算 MD5 与公共前缀
+ * 分数，写 count 字节到 out。整个"生成 → 哈希 → 比较"都在原生侧完成。 */
+void md5fp_index_scores_batch(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
+                              uint32_t mode, size_t count, uint8_t *out);
+
 #ifdef __cplusplus
 }
 #endif

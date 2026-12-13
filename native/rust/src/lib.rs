@@ -190,3 +190,47 @@ pub unsafe extern "C" fn md5fp_scores_batch(
         out_slice[i] = prefix_score(input, &digest);
     }
 }
+
+#[inline]
+fn splitmix64(x: u64) -> u64 {
+    let x = x.wrapping_add(0x9E3779B97F4A7C15);
+    let mut z = x;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+
+fn to_hex_128(value: u128, out: &mut [u8; 32]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for i in 0..32 {
+        let shift = 124 - 4 * (i as u32);
+        out[i] = HEX[((value >> shift) & 0x0f) as usize];
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn md5fp_index_scores_batch(
+    start_hi: u64,
+    start_lo: u64,
+    seed: u64,
+    mode: u32,
+    count: usize,
+    out: *mut c_uchar,
+) {
+    let start = ((start_hi as u128) << 64) | start_lo as u128;
+    let out_slice = std::slice::from_raw_parts_mut(out, count);
+    for i in 0..count {
+        let index = start.wrapping_add(i as u128);
+        let value = if mode == 1 {
+            let hi = ((index >> 64) as u64) ^ seed;
+            let lo = index as u64;
+            ((splitmix64(hi) as u128) << 64) | splitmix64(lo) as u128
+        } else {
+            index
+        };
+        let mut text = [0u8; 32];
+        to_hex_128(value, &mut text);
+        let digest = md5(&text);
+        out_slice[i] = prefix_score(&text, &digest);
+    }
+}

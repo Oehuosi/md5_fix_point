@@ -156,3 +156,45 @@ void md5fp_scores_batch(const uint8_t *data, size_t count, size_t stride, uint8_
         out[i] = prefix_score(input, stride, digest);
     }
 }
+
+static uint64_t splitmix64(uint64_t x) {
+    x += 0x9E3779B97F4A7C15ULL;
+    uint64_t z = x;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+static void to_hex_128(uint64_t hi, uint64_t lo, char out[32]) {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        unsigned shift = (unsigned)(60 - 4 * i);
+        out[i] = hex[(hi >> shift) & 0x0fu];
+        out[16 + i] = hex[(lo >> shift) & 0x0fu];
+    }
+}
+
+void md5fp_index_scores_batch(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
+                              uint32_t mode, size_t count, uint8_t *out) {
+    uint64_t hi = start_hi;
+    uint64_t lo = start_lo;
+    for (size_t i = 0; i < count; i++) {
+        uint64_t value_hi = hi;
+        uint64_t value_lo = lo;
+        if (mode == 1) {
+            value_hi = splitmix64(hi ^ seed);
+            value_lo = splitmix64(lo);
+        }
+
+        char text[32];
+        to_hex_128(value_hi, value_lo, text);
+
+        uint8_t digest[16];
+        md5fp_md5((const uint8_t *)text, 32, digest);
+        out[i] = prefix_score((const uint8_t *)text, 32, digest);
+
+        if (++lo == 0) {
+            ++hi;
+        }
+    }
+}

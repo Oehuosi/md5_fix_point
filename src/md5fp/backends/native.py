@@ -26,6 +26,7 @@ from .base import Backend
 
 __all__ = ["NativeBackend", "library_filename", "load_library"]
 
+_MASK64 = (1 << 64) - 1
 _LIB_CACHE: dict[str, Optional[ctypes.CDLL]] = {}
 
 
@@ -104,6 +105,25 @@ class NativeBackend(Backend):
         scores.restype = None
         self._scores_function = scores
 
+        self._index_scores_function = None
+        self.supports_index_scores = False
+        try:
+            index_scores = library.md5fp_index_scores_batch
+        except AttributeError:
+            pass
+        else:
+            index_scores.argtypes = [
+                ctypes.c_uint64,
+                ctypes.c_uint64,
+                ctypes.c_uint64,
+                ctypes.c_uint32,
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_ubyte),
+            ]
+            index_scores.restype = None
+            self._index_scores_function = index_scores
+            self.supports_index_scores = True
+
         # 单线程搜索路径复用同一缓冲区；不要跨线程共享同一个实例。
         self._out = ctypes.create_string_buffer(33)
 
@@ -139,6 +159,23 @@ class NativeBackend(Backend):
         data = b"".join(item.encode("ascii") for item in items)
         out = (ctypes.c_ubyte * count)()
         self._scores_function(data, count, length, out)
+        return list(out)
+
+    def index_scores(self, start_index: int, count: int, mode: str, seed: int = 0):
+        """在原生侧完成"索引 → 候选 → MD5 → 分数"。
+
+        返回 ``count`` 个分数；后端不支持时返回 ``None``。
+        """
+        if self._index_scores_function is None or count <= 0:
+            return None
+        mode_id = {"counter": 0, "splitmix": 1}.get(mode)
+        if mode_id is None:
+            return None
+
+        hi = (start_index >> 64) & _MASK64
+        lo = start_index & _MASK64
+        out = (ctypes.c_ubyte * count)()
+        self._index_scores_function(hi, lo, seed & _MASK64, mode_id, count, out)
         return list(out)
 
     @classmethod

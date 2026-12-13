@@ -55,6 +55,8 @@ class Backend(ABC):
     priority: ClassVar[int] = 0
     #: 是否实现了真正的批量路径（否则 ``digest_hex_many`` 只是循环）。
     supports_batch: ClassVar[bool] = False
+    #: 是否实现了 ``index_scores``（索引区间直接评分）。
+    supports_index_scores: ClassVar[bool] = False
 
     @classmethod
     def is_available(cls) -> bool:
@@ -83,6 +85,16 @@ class Backend(ABC):
             for text, digest in zip(texts, digests)
         ]
 
+    def index_scores(
+        self, start_index: int, count: int, mode: str, seed: int = 0
+    ) -> list[int] | None:
+        """可选：直接对索引区间评分，返回 ``count`` 个分数。
+
+        默认不支持，返回 ``None``；原生/向量化后端可覆写它，把
+        "生成候选 → 摘要 → 比较"融合在一起。
+        """
+        return None
+
     def validate(self, samples: Sequence[bytes] | None = None) -> bool:
         """与标准库 ``hashlib`` 对拍，确认逐字节一致。
 
@@ -100,6 +112,7 @@ class Backend(ABC):
             "device": self.device,
             "priority": self.priority,
             "supports_batch": self.supports_batch,
+            "supports_index_scores": self.supports_index_scores,
             "available": self.is_available(),
         }
 
