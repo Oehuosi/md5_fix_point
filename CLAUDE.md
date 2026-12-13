@@ -28,7 +28,7 @@ f(x) = hexdigest(MD5(x.encode("ascii")))      # x 是 32 字节 ASCII 文本，�
 - **周期轨搜索（反复迭代 f 直到成环）不加速找不动点**，代价同为 `2^128` 量级。它的
   正当用途是 O(1) 内存地观测环长/尾长，不是"更快的搜索"。详见 `docs/THEORY.md §6`。
 - 生日攻击、中间相遇均不适用；Grover 理论上给平方根加速但工程上不可行。
-- 当前公开纪录：13 位（`4b42932c630442cee0f28d8cb828f2ac`），出处见 `docs/PRIOR_ART.md`。
+- 当前公开纪录：13 位（`4b43281c630442cee0f28d8cb828f2ac`），出处见 `docs/PRIOR_ART.md`。
 
 完整的严格推导、勘误与可观测性讨论都在 `docs/THEORY.md`；改动涉及理论时先读它。
 MD5 本身（定义、历史、算法、安全现状、常见误区）见 `docs/MD5.md`。
@@ -160,12 +160,12 @@ src/md5fp/
 - OpenCL 后端（`opencl`）用 ctypes 加载系统 `libOpenCL`，内核完成
   counter/splitmix → MD5 → 前缀比较；`index_scores` 返回 `bytes`，
   `UNROLL=4`、16 MiB 批量、16 批预取；score 内核内做 per-workgroup max。
-  Radeon 780M 上完整 `walk` 约 3.7–3.8 G/s、`enumerate` 约 3.1–3.6 G/s。`digest_hex` 仍委托
+  Radeon 780M 上完整 `walk` 约 3.7–3.8 G/s、`enumerate` 约 3.3–3.9 G/s。`digest_hex` 仍委托
   hashlib，GPU 热路径用 `md5fp bench --index-trials` 测。
 - Vulkan 后端（`vulkan`）由 GLSL 内核 + C shim 组成（`native/vulkan/`），
   ctypes 加载 `libmd5fp_vulkan.so`；每 work-item 8 个候选、local_size=256，
   8 MiB 批量、8 批预取。Radeon 780M 上完整 `walk` 约 2.3–2.5 G/s、
-  `enumerate` 约 2.1–2.3 G/s。构建需要 `libvulkan-dev`、`glslang-tools`、`spirv-tools`。
+  `enumerate` 约 2.25–2.47 G/s。构建需要 `libvulkan-dev`、`glslang-tools`、`spirv-tools`。
   优先级：`opencl`(40) > `vulkan`(39) > `native_rust`(30) > `native_c`(20) >
   `native_cpp`(15) > `python`(0)。
 - 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端

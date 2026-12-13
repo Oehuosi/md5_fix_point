@@ -183,8 +183,8 @@ k=11 待跑。下表的"优化前/后"是纯 Python 阶段的历史数据：
 
 | 入口 | 模式 | python | native_c | native_rust | opencl | vulkan |
 |---|---|---:|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3756 M/s** | 2378 M/s |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2932 M/s** | 2193 M/s |
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **3877 M/s** | 2465 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **3281 M/s** | 2249 M/s |
 | `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **4030 M/s** | 2569 M/s |
 
 CPU 裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 →
@@ -193,9 +193,9 @@ AVX2 12.61 → AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与�
 基本同速。
 
 OpenCL（Rusticl / 780M）：16 批预取后 `index_scores_compact_many` 约 4134
-M/s；完整 `walk` 4030 M/s、`enumerate` 2932–3756 M/s，GPU busy 90–96%，
+M/s；完整 `walk` 4030 M/s、`enumerate` 3281–3877 M/s，GPU busy 90–96%，
 主机 CPU 约 7–10%。Vulkan（RADV / 780M）：16 批预取后约 2645 M/s；完整
-`walk` 2569 M/s、`enumerate` 2193–2378 M/s。
+`walk` 2569 M/s、`enumerate` 2249–2465 M/s。
 
 CPU+GPU 并行（同一 APU，负面结果）：GPU-only 3817 M/s；+1/2/4/7 个 CPU
 worker 为 3801/3189/2718/3247 M/s。CPU 与 GPU 争功耗/频率，总吞吐不升反降。
