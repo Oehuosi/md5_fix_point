@@ -244,7 +244,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | P-0001 | 截断映射全图统计 | ✅（d=5/6/7，含 K=100 对照） | 可选：suffix/pad 在 d=7 的更多对照 |
 | P-0002 | 真实轨道抽样 | ✅ | — |
 | P-0003 | 前缀分数分布 | ✅ | k≥6 需更大样本 |
-| P-0004 | 吞吐标定 | ✅（标定） | GPU 跑完整 k=10（约 5 分钟）/k=11（约 1.3 小时）⏳ |
+| P-0004 | 复现 k=10/k=11 | 🚧 | k=10 完成（4 分 49 秒）；k=11 待跑（约 1.2 小时） |
 | P-0005 | 多后端吞吐基准 | ✅（x86 + OpenCL + Vulkan） | 每接一个后端填入 `artifacts/backends.json` ⏳ |
 
 新增实验请复制 `experiments/TEMPLATE/` 并在 `docs/EXPERIMENTS.md` 总览表登记。

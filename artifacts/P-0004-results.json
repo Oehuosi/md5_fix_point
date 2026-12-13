@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "experiment": "P-0004",
+  "description": "P-0004 完整搜索的精选结果（原始 run 目录不提交）。",
+  "generated_at": "2026-12-13",
+  "hardware": "AMD Ryzen 7 7840H + Radeon 780M (Rusticl, OpenCL 3.0)",
+  "runs": [
+    {
+      "target_k": 10,
+      "mode": "counter",
+      "backend": "opencl",
+      "start_index": 0,
+      "max_trials": "4398046511104",
+      "hit": true,
+      "trials": "1137721645522",
+      "index": "1137721645521",
+      "input": "000000000000000000000108e57e99d1",
+      "digest": "0000000000321342ab078e41560c2268",
+      "score": 10,
+      "elapsed_seconds": 288.747271,
+      "rate_mhps": 3940.2,
+      "expected_trials": "1099511627776",
+      "trials_over_expected": 1.0348,
+      "verified_by_md5fp_score": true,
+      "run_dir": "runs/P-0004-k10-20261213T153857Z",
+      "git_commit": "23f8f9abe80bf71650f0046c3321db8240e30a57"
+    }
+  ]
+}
