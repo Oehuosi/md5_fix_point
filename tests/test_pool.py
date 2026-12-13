@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from md5fp.cli import main as cli_main
-from md5fp.pool import build_plan, parse_workers, split_range
+from md5fp.pool import _worker_command, build_plan, merge, parse_workers, split_range
 
 
 def run_cli(*argv):
@@ -182,6 +182,92 @@ class PoolRunTests(unittest.TestCase):
                 "--run-dir", tmp,
             )
             self.assertEqual(code, 2)
+
+
+class StopOnHitTests(unittest.TestCase):
+    def test_worker_command_passes_flag(self):
+        plan = build_plan(0, 100, 4, [{"backend": "python", "weight": 1}])
+        with tempfile.TemporaryDirectory() as tmp:
+            command = _worker_command(
+                plan,
+                plan["workers"][0],
+                Path(tmp),
+                resume=False,
+                worker_max_trials=None,
+                stop_on_hit=True,
+            )
+        self.assertIn("--stop-on-hit", command)
+
+    def test_merge_marks_completed_on_hit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            plan = build_plan(
+                0,
+                1000,
+                2,
+                [{"backend": "python", "weight": 1}, {"backend": "python", "weight": 1}],
+            )
+            first, second = plan["workers"]
+            first_dir = run_dir / "workers" / first["name"]
+            second_dir = run_dir / "workers" / second["name"]
+            first_dir.mkdir(parents=True)
+            second_dir.mkdir(parents=True)
+            (first_dir / "status.json").write_text(
+                json.dumps({
+                    "state": "completed",
+                    "reason": "hit",
+                    "next_index": int(first["start_index"]) + 10,
+                    "trials": 10,
+                    "hits": 1,
+                }),
+                encoding="utf-8",
+            )
+            with (first_dir / "results.jsonl").open("w", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "kind": "hit",
+                    "score": 2,
+                    "index": int(first["start_index"]) + 9,
+                    "input": "00",
+                }))
+                handle.write("\n")
+            (second_dir / "status.json").write_text(
+                json.dumps({
+                    "state": "skipped",
+                    "reason": "stop_on_hit",
+                    "next_index": int(second["start_index"]),
+                    "trials": 0,
+                    "hits": 0,
+                }),
+                encoding="utf-8",
+            )
+
+            status = merge(plan, run_dir, stop_on_hit=True)
+            self.assertEqual(status["state"], "completed")
+            self.assertEqual(status["reason"], "hit")
+            self.assertTrue(status["stopped_on_hit"])
+            self.assertEqual(status["merged_hits"], 1)
+            self.assertLess(status["coverage"]["processed"], 1000)
+
+    def test_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _ = run_cli(
+                "pool",
+                "--start", "0",
+                "--end", "2000",
+                "--target-k", "1",
+                "--worker", "python:1",
+                "--worker", "python:1",
+                "--run-dir", tmp,
+                "--stop-on-hit",
+            )
+            self.assertEqual(code, 0)
+            status = json.loads(
+                (Path(tmp) / "pool-status.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(status["state"], "completed")
+            self.assertEqual(status["reason"], "hit")
+            self.assertTrue(status["stopped_on_hit"])
+            self.assertGreaterEqual(status["merged_hits"], 1)
 
 
 if __name__ == "__main__":

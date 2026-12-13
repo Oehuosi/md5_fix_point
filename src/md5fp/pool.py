@@ -26,6 +26,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -167,6 +169,7 @@ def _worker_command(
     *,
     resume: bool,
     worker_max_trials: Optional[int],
+    stop_on_hit: bool = False,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -191,7 +194,28 @@ def _worker_command(
         command.append("--resume")
     if worker_max_trials is not None:
         command += ["--max-trials", str(worker_max_trials)]
+    if stop_on_hit:
+        command.append("--stop-on-hit")
     return command
+
+
+def _first_hit_in_results(path: Path) -> Optional[dict]:
+    """读取 worker 结果文件中的第一条命中；文件不存在或行未写完时返回 None。"""
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record.get("kind") == "hit":
+                    return record
+    except (FileNotFoundError, OSError):
+        return None
+    return None
 
 
 def launch(
@@ -201,12 +225,23 @@ def launch(
     resume: bool = False,
     max_concurrent: int = 0,
     worker_max_trials: Optional[int] = None,
+    stop_on_hit: bool = False,
 ) -> list[dict]:
-    """并发启动所有 worker，返回各自的退出码与命令。"""
+    """并发启动所有 worker，返回各自的退出码与命令。
+
+    ``stop_on_hit=True`` 时给每个 worker 传 ``--stop-on-hit``，并由协调器
+    监视结果文件：任一 worker 写出命中后，立即向其余 worker 发送 SIGTERM，
+    让它们走 ``walk`` 的信号处理路径保存状态。
+    """
     run_dir = Path(run_dir).resolve()
     workers_dir = run_dir / "workers"
     workers_dir.mkdir(parents=True, exist_ok=True)
     env = _child_env()
+
+    processes: dict[str, subprocess.Popen] = {}
+    processes_lock = threading.Lock()
+    stop_event = threading.Event()
+    done_event = threading.Event()
 
     def run_one(entry: dict) -> dict:
         worker_dir = workers_dir / entry["name"]
@@ -217,29 +252,92 @@ def launch(
             worker_dir,
             resume=resume,
             worker_max_trials=worker_max_trials,
+            stop_on_hit=stop_on_hit,
         )
+        if stop_event.is_set():
+            # 命中已经由其他 worker 产生，本 worker 不再启动。
+            _atomic_json(
+                worker_dir / "status.json",
+                {
+                    "schema": SCHEMA,
+                    "kind": "walk_status",
+                    "state": "skipped",
+                    "reason": "stop_on_hit",
+                    "start_index": int(entry["start_index"]),
+                    "end_index": int(entry["end_index"]),
+                    "next_index": int(entry["start_index"]),
+                    "trials": 0,
+                    "hits": 0,
+                },
+            )
+            return {
+                "name": entry["name"],
+                "backend": entry["backend"],
+                "returncode": None,
+                "command": command,
+                "skipped": True,
+            }
+
         with (worker_dir / "worker.log").open("a", encoding="utf-8") as log:
-            completed = subprocess.run(
+            process = subprocess.Popen(
                 command,
                 stdout=log,
                 stderr=log,
                 env=env,
                 cwd=run_dir,
-                check=False,
             )
+            with processes_lock:
+                processes[entry["name"]] = process
+            if stop_event.is_set() and process.poll() is None:
+                process.terminate()
+            returncode = process.wait()
+        with processes_lock:
+            processes.pop(entry["name"], None)
         return {
             "name": entry["name"],
             "backend": entry["backend"],
-            "returncode": completed.returncode,
+            "returncode": returncode,
             "command": command,
         }
 
+    def monitor() -> None:
+        while not done_event.is_set():
+            for entry in plan["workers"]:
+                record = _first_hit_in_results(
+                    workers_dir / entry["name"] / "results.jsonl"
+                )
+                if record is None:
+                    continue
+                stop_event.set()
+                with processes_lock:
+                    running = list(processes.values())
+                for process in running:
+                    if process.poll() is None:
+                        try:
+                            process.terminate()
+                        except OSError:
+                            pass
+                return
+            time.sleep(0.05)
+
+    monitor_thread = None
+    if stop_on_hit:
+        monitor_thread = threading.Thread(
+            target=monitor, name="pool-hit-monitor", daemon=True
+        )
+        monitor_thread.start()
+
     limit = max_concurrent if max_concurrent > 0 else max(1, len(plan["workers"]))
     results = []
-    with ThreadPoolExecutor(max_workers=limit) as executor:
-        futures = [executor.submit(run_one, entry) for entry in plan["workers"]]
-        for future in as_completed(futures):
-            results.append(future.result())
+    try:
+        with ThreadPoolExecutor(max_workers=limit) as executor:
+            futures = [executor.submit(run_one, entry) for entry in plan["workers"]]
+            for future in as_completed(futures):
+                results.append(future.result())
+    finally:
+        done_event.set()
+        if monitor_thread is not None:
+            monitor_thread.join(timeout=1.0)
     results.sort(key=lambda item: item["name"])
     return results
 
@@ -254,8 +352,12 @@ def _read_jsonl(path: Path) -> Iterable[dict]:
                 yield json.loads(line)
 
 
-def merge(plan: dict, run_dir) -> dict:
-    """合并所有 worker 的状态与命中，写出 ``merged-results.jsonl``。"""
+def merge(plan: dict, run_dir, *, stop_on_hit: bool = False) -> dict:
+    """合并所有 worker 的状态与命中，写出 ``merged-results.jsonl``。
+
+    ``stop_on_hit=True`` 且至少有一个命中时，pool 视为已完成（原因为 ``hit``），
+    即使部分 worker 因提前终止而没有覆盖完整区间。
+    """
     run_dir = Path(run_dir).resolve()
     workers_dir = run_dir / "workers"
 
@@ -307,17 +409,22 @@ def merge(plan: dict, run_dir) -> dict:
             handle.write("\n")
 
     total = int(plan["end_index"]) - int(plan["start_index"])
-    if all(item["done"] for item in workers_status):
-        state = "completed"
+    stopped_on_hit = bool(stop_on_hit and hits)
+    if stopped_on_hit:
+        state, reason = "completed", "hit"
+    elif all(item["done"] for item in workers_status):
+        state, reason = "completed", "end"
     elif any(item["state"] in ("error", "missing") for item in workers_status):
-        state = "failed"
+        state, reason = "failed", "worker_error"
     else:
-        state = "partial"
+        state, reason = "partial", "incomplete"
 
     payload = {
         "schema": SCHEMA,
         "kind": "pool_status",
         "state": state,
+        "reason": reason,
+        "stopped_on_hit": stopped_on_hit,
         "updated_at": _utc_now(),
         "target_k": plan["target_k"],
         "start_index": plan["start_index"],
@@ -347,6 +454,7 @@ def run_pool(
     resume: bool = False,
     max_concurrent: int = 0,
     worker_max_trials: Optional[int] = None,
+    stop_on_hit: bool = False,
 ) -> dict:
     """执行一次 pool：计划 → 启动 → 合并。"""
     run_dir = Path(run_dir).resolve()
@@ -365,7 +473,11 @@ def run_pool(
         _atomic_json(plan_path, plan)
 
     if plan_only:
-        return merge(plan, run_dir) if (run_dir / "workers").is_dir() else plan
+        return (
+            merge(plan, run_dir, stop_on_hit=stop_on_hit)
+            if (run_dir / "workers").is_dir()
+            else plan
+        )
 
     if not merge_only:
         launch(
@@ -374,5 +486,6 @@ def run_pool(
             resume=resume,
             max_concurrent=max_concurrent,
             worker_max_trials=worker_max_trials,
+            stop_on_hit=stop_on_hit,
         )
-    return merge(plan, run_dir)
+    return merge(plan, run_dir, stop_on_hit=stop_on_hit)
