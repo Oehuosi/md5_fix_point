@@ -26,6 +26,7 @@
 | `md5fp bench`（P-0005 框架：正确性 + 单条/批量吞吐） | ✅ | 只有 Python 后端时有意义 |
 | `walk` 可插拔后端（默认内置零依赖） | ✅ | `--backend` / `--backend-module` |
 | `md5fp pool` 进程级分片协调器 | ✅ | 见 §1.2 |
+| C/C++/Rust 标量后端 + 批量 ABI | ✅ | `native_c` / `native_cpp` / `native_rust`，见 `native/README.md` |
 
 ### 1.2 `md5fp pool` 增强
 
@@ -53,14 +54,26 @@
   错误降级、结果确定性。
 - **阶段**：Phase 3–4。
 
-### 1.4 搜索层批量化
+### 1.4 搜索层与 `walk` 批量化（当前优先）
 
-- **做什么**：让 `run_enumerate` 按批消费 `Backend.score_many`，而不是逐项调用。
+- **做什么**：让 `run_enumerate` 与 `walk` 按批消费 `Backend.score_many` /
+  `digest_hex_many`，而不是逐项调用。
+- **为什么现在做**：原生标量单调用受 ctypes FFI 与朴素实现限制，低于 hashlib；
+  批量 ABI 下 Rust 已略高于 hashlib。批量化是让原生后端真正加速的前提。
 - **怎么做**：以 `batch_size` 为单位生成候选、取回分数；逐项更新 best/hit；
   检查点只推进"连续完成"的最低 index（水位线），避免续跑出现空洞。
+  `walk` 保持单文件零依赖，批量只在后端支持时启用（默认 1）。
 - **验收**：与逐项模式在 `trials`、`next_index`、`best_*`、`hit` 上完全一致；
-  现有测试全部保持通过。
-- **阶段**：Phase 3（第一个向量化后端落地时）。
+  现有测试全部保持通过；`native_rust` 在 `enumerate`/`walk` 上快于 `python`。
+- **阶段**：Phase 3（当前优先项）。
+
+### 1.4.1 标量核心优化
+
+- **做什么**：提升原生标量本身，而不只靠批量化。
+- **怎么做**：multi-buffer（同时交错计算多个独立消息，填满流水线）、
+  循环展开、减少 padding 拷贝；后续再接 SIMD。
+- **验收**：批量路径相对当前版本有可测量提升，且与 hashlib 逐字节一致。
+- **阶段**：Phase 3。
 
 ### 1.5 校验策略
 
@@ -88,7 +101,7 @@
 | 类别 | 后端 | 阶段 | 状态 |
 |---|---|---|---|
 | CPU 标量 | Python (`hashlib`) | Phase 0 | ✅ |
-| CPU 标量 | C / C++ / Rust | Phase 2 | ⏳ |
+| CPU 标量 | C / C++ / Rust（`native_c` / `native_cpp` / `native_rust`） | Phase 2 | ✅ |
 | CPU 向量 | x86 AVX2 | Phase 3 | ⏳ |
 | CPU 向量 | x86 AVX-512 | Phase 3 | ⏳ |
 | CPU 向量 | ARM NEON / SVE | Phase 3 | ⏳ |

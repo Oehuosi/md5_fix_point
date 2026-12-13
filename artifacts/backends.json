@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "experiment": "P-0005",
+  "generated_at": "2026-12-13",
+  "hardware": "AMD Ryzen 7 7840H, 8 physical cores / 16 threads, 60 GiB",
+  "toolchain": {
+    "cc": "gcc 13.3.0",
+    "cxx": "g++ 13.3.0",
+    "rustc": "1.100.0"
+  },
+  "method": "md5fp bench，固定 1024 个 32 字节输入，2,000,000 次；batch_size=4096",
+  "results": [
+    {
+      "backend": "native_c",
+      "device": "cpu",
+      "supports_batch": true,
+      "correct": true,
+      "single_mhps": 1.689,
+      "batch_mhps": 3.581
+    },
+    {
+      "backend": "native_cpp",
+      "device": "cpu",
+      "supports_batch": true,
+      "correct": true,
+      "single_mhps": 1.679,
+      "batch_mhps": 3.599
+    },
+    {
+      "backend": "native_rust",
+      "device": "cpu",
+      "supports_batch": true,
+      "correct": true,
+      "single_mhps": 1.763,
+      "batch_mhps": 4.033
+    },
+    {
+      "backend": "python",
+      "device": "cpu",
+      "supports_batch": false,
+      "correct": true,
+      "single_mhps": 3.126,
+      "batch_mhps": 3.157
+    }
+  ],
+  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层目前逐项调用后端，批量化在 Phase 3。"
+}
