@@ -147,8 +147,8 @@ md5fp pool --start 0 --end 100000000 --target-k 8 \
 
 原生后端通过共享库 + ctypes 接入，包含标量、8 路 multi-buffer 与 x86 AVX2
 实现，运行时按 CPU 特性选择。搜索层支持批量并把 splitmix/counter 的
-"生成→摘要→比较"下沉到原生（`index_scores`）：裸评分可达 **12.74 M/s**
-（Rust AVX2），完整 `enumerate` 受 Python bookkeeping 限制约 7 M/s，
+"生成→摘要→比较"下沉到原生（`index_scores`）：裸评分可达 **13.58 M/s**
+（Rust AVX-512），完整 `enumerate` 受 Python bookkeeping 限制约 7 M/s，
 `splitmix` 相对 `python` 约 **8×**。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。

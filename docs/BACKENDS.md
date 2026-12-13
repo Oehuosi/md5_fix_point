@@ -200,19 +200,21 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 构建：`python native/build.py`，产物在 `native/build/`（不提交）。
 C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
-实现路径（运行时自动选择，可用 `MD5FP_IMPL=scalar|multibuffer|avx2` 强制）：
+实现路径（运行时自动选择，可用 `MD5FP_IMPL=scalar|multibuffer|avx2|avx512` 强制）：
 
 - **scalar**：一次处理一条消息；
 - **multi-buffer**：8 路交错，填满流水线（C/Rust 都有）；
-- **AVX2**：x86 上 8 路 SIMD（C/C++/Rust；其余平台回退 multi-buffer）。
+- **AVX2**：x86 上 8 路 SIMD（C/C++/Rust）；
+- **AVX-512F**：x86 上 16 路 SIMD（C/C++/Rust）；
+- 其余平台 / 特性不可用时回退 multi-buffer 或 scalar。
 
 裸 `index_scores` 实测（splitmix，10,000,000 次，见
 `artifacts/backends.json`）：
 
-| 后端 | scalar | multi-buffer | AVX2 |
-|---|---:|---:|---:|
-| `native_c` | 5.57 | 8.40 | 11.35 |
-| `native_rust` | 6.49 | 6.88 | **12.74** |
+| 后端 | scalar | multi-buffer | AVX2 | AVX-512 |
+|---|---:|---:|---:|---:|
+| `native_c` | 5.57 | 8.05 | 10.65 | 11.47 |
+| `native_rust` | 6.44 | 6.99 | 12.61 | **13.58** |
 
 `digest_hex` 批量 ABI 仍以单消息实现为主；multi-buffer/AVX2 目前用于
 `index_scores` 搜索热路径。
@@ -221,17 +223,18 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 | 入口 | 模式 | python | native_rust | native_c |
 |---|---|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | **7.09 M/s** | 6.50 M/s |
-| `enumerate` | counter | 1.95 M/s | **7.00 M/s** | 6.57 M/s |
-| `walk` | counter | 1.70 M/s | **4.16 M/s** | 4.12 M/s |
+| `enumerate` | splitmix | 0.88 M/s | **7.30 M/s** | 6.80 M/s |
+| `enumerate` | counter | 1.95 M/s | **7.21 M/s** | 6.76 M/s |
+| `walk` | counter | 1.70 M/s | **4.35 M/s** | 4.05 M/s |
 
 结论：
 
 - 搜索层仍受 Python 逐项 bookkeeping 限制（完整搜索约 7 M/s 上限），
-  裸 `index_scores` 可达 12.74 M/s（Rust AVX2）；
+  裸 `index_scores` 可达 13.58 M/s（Rust AVX-512）；
 - 优先级按实测调整：`native_rust`(30) > `native_c`(20) > `native_cpp`(15) > `python`(0)；
-- Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2 已实现且略快于 C；
-- 下一步：AVX-512、NEON/SVE、RVV。
+- Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
+  均略快于 C；
+- 下一步：ARM NEON/SVE、RISC-V RVV。
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。
