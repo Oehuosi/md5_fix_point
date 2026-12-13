@@ -114,6 +114,8 @@ ASCII 版本（便于纯文本环境阅读）：
 | `index_scores(start, count, mode, seed)` | 方法 | 可选：直接对索引区间完成"生成→摘要→比较"；可返回 `list[int]` 或 `bytes` |
 | `supports_index_scores_compact` | 类属性 | 是否实现 GPU 批内最大值归约 |
 | `index_scores_compact(start, count, mode, seed, target_k)` | 方法 | 可选：返回 `(batch_max, scores)`；未命中时 `scores=None` |
+| `prefetch_batches` | 类属性 | 批间预取深度；GPU 后端一次提交多批 |
+| `index_scores_compact_many(start, count, batches, ...)` | 方法 | 可选：一次提交 K 批，返回 K 个 `(batch_max, scores)` |
 | `validate(samples)` | 方法 | 与标准库 `hashlib` 逐字节对拍 |
 | `info()` | 方法 | 元数据字典，供 `md5fp backends` 与 `bench` 使用 |
 
@@ -277,10 +279,11 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 |---|---:|---:|
 | 裸 `index_scores`（16 MiB 批次，含整批回传） | 489 M/s | 451 M/s |
 | `index_scores_compact`（16 MiB 批次） | 2531 M/s | 2791 M/s |
-| 完整 `walk` / `enumerate` | 3025 M/s | 2648–2927 M/s |
+| `index_scores_compact_many`（4 批预取） | 3931 M/s | — |
+| 完整 `walk` / `enumerate` | 3821 M/s | 3057–3558 M/s |
 
-监控（`radeontop`）：完整搜索时 GPU busy 约 76–84%，`sclk` 2.7 GHz，
-主机进程 CPU 约 20%。`UNROLL=4`、16 MiB 批次是当前最优组合。
+监控（`radeontop`）：完整搜索时 GPU busy 约 85–90%，`sclk` 2.7 GHz，
+主机进程 CPU 约 10%。`UNROLL=4`、16 MiB 批次、4 批预取是当前最优组合。
 
 归约优化：score 内核在写分数后做 workgroup 内归约，每个 group 写 1 个
 uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此前直接
@@ -305,9 +308,29 @@ uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此�
 | 指标 | counter | splitmix |
 |---|---:|---:|
 | `index_scores_compact` | 2066 M/s | 2127 M/s |
-| 完整 `walk` / `enumerate` | 2145 M/s | 1918–2014 M/s |
+| `index_scores_compact_many`（4 批预取） | 2615 M/s | — |
+| 完整 `walk` / `enumerate` | 2464 M/s | 2146–2343 M/s |
 
-Vulkan 当前约为 OpenCL 的 **70%**；批间流水线优化后再做同条件对比。
+监控：GPU busy 约 74–98%（波动），主机 CPU 约 15%。预取后 Vulkan 约为
+OpenCL 的 **65–70%**；同一台机器上 OpenCL 仍是首选，Vulkan 作为跨厂商兜底。
+
+
+### 7.4 CPU+GPU 并行（负面结果）
+
+用 `md5fp pool` 让 1 个 OpenCL worker 与若干 `native_rust` worker 同时跑
+$10^{11}$ 次尝试，总吞吐（trials / wall time）：
+
+| 配置 | 总吞吐 |
+|---|---:|
+| 仅 GPU | **3817 M/s** |
+| GPU + 1 CPU | 3801 M/s |
+| GPU + 2 CPU | 3189 M/s |
+| GPU + 4 CPU | 2718 M/s |
+| GPU + 7 CPU | 3247 M/s |
+
+结论：这是共享功耗/频率的 APU；CPU worker 会让 GPU 降频/争内存，GPU-only
+已经最高。增加 CPU worker 不会带来正收益，2 个以上明显下降。CPU+GPU 并行
+更适合独显 + 多核 CPU（各自功耗独立）的机器。
 
 
 ## 8. 目录结构
