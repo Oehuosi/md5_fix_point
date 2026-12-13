@@ -56,6 +56,19 @@ class NativeBackendTests(unittest.TestCase):
         # 原生后端 priority 更高；构建后 auto 应选中其中之一。
         self.assertNotEqual(get_backend("auto").name, "python")
 
+    def test_score_many_matches_manual(self):
+        from md5fp.core import common_prefix
+
+        texts = [f"{i:032x}" for i in range(500)] + ["a" * 32]
+        for cls in NATIVE:
+            backend = cls()
+            expected = [
+                common_prefix(text, backend.digest_hex(text.encode("ascii")))
+                for text in texts
+            ]
+            with self.subTest(backend=backend.name):
+                self.assertEqual(backend.score_many(texts), expected)
+
     def test_batch_matches_single(self):
         for cls in NATIVE:
             backend = cls()

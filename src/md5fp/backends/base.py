@@ -79,7 +79,7 @@ class Backend(ABC):
         """
         digests = self.digest_hex_many([text.encode("ascii") for text in texts])
         return [
-            common_prefix(text, digest) if text[0] == digest[0] else 0
+            common_prefix(text, digest) if text and text[0] == digest[0] else 0
             for text, digest in zip(texts, digests)
         ]
 

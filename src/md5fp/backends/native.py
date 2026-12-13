@@ -94,6 +94,16 @@ class NativeBackend(Backend):
         batch.restype = None
         self._batch_function = batch
 
+        scores = library.md5fp_scores_batch
+        scores.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_ubyte),
+        ]
+        scores.restype = None
+        self._scores_function = scores
+
         # 单线程搜索路径复用同一缓冲区；不要跨线程共享同一个实例。
         self._out = ctypes.create_string_buffer(33)
 
@@ -115,6 +125,21 @@ class NativeBackend(Backend):
         self._batch_function(data, count, length, out)
         raw = bytes(out)
         return [raw[i * 32:(i + 1) * 32].decode("ascii") for i in range(count)]
+
+    def score_many(self, texts, target_k: int = 32) -> list[int]:
+        """融合批量评分：在原生库里直接完成 MD5 + 前缀比较。"""
+        items = list(texts)
+        if not items:
+            return []
+        length = len(items[0])
+        if any(len(item) != length for item in items):
+            return super().score_many(items, target_k)
+
+        count = len(items)
+        data = b"".join(item.encode("ascii") for item in items)
+        out = (ctypes.c_ubyte * count)()
+        self._scores_function(data, count, length, out)
+        return list(out)
 
     @classmethod
     def is_available(cls) -> bool:

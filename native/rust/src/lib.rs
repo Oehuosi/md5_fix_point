@@ -154,3 +154,39 @@ pub unsafe extern "C" fn md5fp_md5_hex_batch(
         md5_hex_raw(input, &mut out_slice[i * 32..(i + 1) * 32]);
     }
 }
+
+fn prefix_score(input: &[u8], digest: &[u8; 16]) -> u8 {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let limit = input.len().min(32);
+    for i in 0..limit {
+        let byte = digest[i / 2];
+        let ch = if i % 2 == 0 {
+            HEX[(byte >> 4) as usize]
+        } else {
+            HEX[(byte & 0x0f) as usize]
+        };
+        if input[i] != ch {
+            return i as u8;
+        }
+    }
+    limit as u8
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn md5fp_scores_batch(
+    data: *const c_uchar,
+    count: usize,
+    stride: usize,
+    out: *mut c_uchar,
+) {
+    let out_slice = std::slice::from_raw_parts_mut(out, count);
+    for i in 0..count {
+        let input: &[u8] = if stride == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(data.add(i * stride), stride)
+        };
+        let digest = md5(input);
+        out_slice[i] = prefix_score(input, &digest);
+    }
+}
