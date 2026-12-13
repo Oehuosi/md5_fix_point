@@ -130,6 +130,7 @@ class _HashlibBackend:
     """内置的零依赖后端（默认）。"""
 
     name = "python"
+    supports_batch = False
 
     def __init__(self) -> None:
         try:
@@ -140,6 +141,9 @@ class _HashlibBackend:
 
     def digest_hex(self, data: bytes) -> str:
         return self._func(data)
+
+    def digest_hex_many(self, batch) -> list[str]:
+        return [self._func(item) for item in batch]
 
 
 def _load_backend(name: str, module_spec: Optional[str]):
@@ -205,6 +209,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="自定义后端：module:ClassName（对象需实现 digest_hex）",
     )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=0,
+        help="批量大小；0=自动（支持批量的后端用 4096，否则逐项）",
+    )
     parser.add_argument("--quiet", action="store_true", help="不打印进度")
 
 
@@ -233,6 +243,7 @@ def _status_payload(
         "host": socket.gethostname(),
         "target_k": args.target_k,
         "backend": getattr(args, "backend", None),
+        "batch_size": getattr(args, "batch_size", None),
         "start_index": start_index,
         "start_hex": index_to_hex(start_index),
         "end_index": end_index if end_index < DOMAIN_SIZE else None,
@@ -301,8 +312,20 @@ def run_from_namespace(args) -> int:
         print(f"后端加载失败：{exc}", file=sys.stderr)
         return 2
     digest_hex = backend.digest_hex
+    digest_hex_many = getattr(backend, "digest_hex_many", None)
     if getattr(backend, "name", None):
         args.backend = backend.name  # 状态文件记录实际使用的后端
+
+    requested_batch = getattr(args, "batch_size", 0)
+    if requested_batch > 0:
+        batch_size = requested_batch
+    elif getattr(backend, "supports_batch", False):
+        batch_size = 4096
+    else:
+        batch_size = 1
+    if batch_size > 1 and digest_hex_many is None:
+        batch_size = 1
+    args.batch_size = batch_size  # 状态文件记录实际批量
 
     base_trials = trials
     run_started = time.perf_counter()
@@ -329,65 +352,152 @@ def run_from_namespace(args) -> int:
     flush_seconds = max(0.0, args.flush_seconds)
 
     try:
-        while index < end_index:
-            if _STOP[0]:
-                state, reason = "paused", "signal"
-                break
-            if args.max_trials is not None and trials - base_trials >= args.max_trials:
-                state, reason = "paused", "max_trials"
-                break
-
-            text = index.to_bytes(16, "big").hex()
-            digest = digest_hex(text.encode("ascii"))
-            score = common_prefix(text, digest) if text[0] == digest[0] else 0
-
-            if score > best_score:
-                best_score, best_input, best_digest = score, text, digest
-
-            if score >= args.target_k:
-                hits += 1
-                results.write(
-                    {
-                        "kind": "hit",
-                        "score": score,
-                        "input": text,
-                        "digest": digest,
-                        "index": index,
-                        "index_hex": text,
-                    }
-                )
-                if args.stop_on_hit:
-                    index += 1
-                    trials += 1
-                    state, reason = "completed", "hit"
+        if batch_size == 1:
+            while index < end_index:
+                if _STOP[0]:
+                    state, reason = "paused", "signal"
+                    break
+                if args.max_trials is not None and trials - base_trials >= args.max_trials:
+                    state, reason = "paused", "max_trials"
                     break
 
-            index += 1
-            trials += 1
+                text = index.to_bytes(16, "big").hex()
+                digest = digest_hex(text.encode("ascii"))
+                score = common_prefix(text, digest) if text[0] == digest[0] else 0
 
-            now = time.perf_counter()
-            if (flush_every and trials - last_flush_trials >= flush_every) or (
-                flush_seconds and now - last_flush_time >= flush_seconds
-            ):
-                payload = _status_payload(
-                    args=args, state="running", reason=None,
-                    start_index=original_start, end_index=end_index, next_index=index,
-                    trials=trials, hits=hits, best_score=best_score,
-                    best_input=best_input, best_digest=best_digest,
-                    started_at=started_at, run_started=run_started,
-                )
-                status_file.save(payload)
-                if not args.quiet:
-                    print(
-                        f"trials={trials} next={index_to_hex(index)} "
-                        f"rate={payload['trials_per_second']} hits={hits}",
-                        file=sys.stderr,
-                        flush=True,
+                if score > best_score:
+                    best_score, best_input, best_digest = score, text, digest
+
+                if score >= args.target_k:
+                    hits += 1
+                    results.write(
+                        {
+                            "kind": "hit",
+                            "score": score,
+                            "input": text,
+                            "digest": digest,
+                            "index": index,
+                            "index_hex": text,
+                            "batch_size": batch_size,
+                        }
                     )
-                last_flush_trials = trials
-                last_flush_time = now
+                    if args.stop_on_hit:
+                        index += 1
+                        trials += 1
+                        state, reason = "completed", "hit"
+                        break
+
+                index += 1
+                trials += 1
+
+                flush_due = bool(
+                    flush_every and trials - last_flush_trials >= flush_every
+                )
+                if not flush_due and flush_seconds and (trials & 0xFFFF) == 0:
+                    flush_due = time.perf_counter() - last_flush_time >= flush_seconds
+                if flush_due:
+                    payload = _status_payload(
+                        args=args, state="running", reason=None,
+                        start_index=original_start, end_index=end_index, next_index=index,
+                        trials=trials, hits=hits, best_score=best_score,
+                        best_input=best_input, best_digest=best_digest,
+                        started_at=started_at, run_started=run_started,
+                    )
+                    status_file.save(payload)
+                    if not args.quiet:
+                        print(
+                            f"trials={trials} next={index_to_hex(index)} "
+                            f"rate={payload['trials_per_second']} hits={hits}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                    last_flush_trials = trials
+                    last_flush_time = time.perf_counter()
+            else:
+                state, reason = "completed", "end"
         else:
-            state, reason = "completed", "end"
+            stop_outer = False
+            while index < end_index:
+                size = min(batch_size, end_index - index)
+                texts = [
+                    (index + offset).to_bytes(16, "big").hex()
+                    for offset in range(size)
+                ]
+                digests = digest_hex_many([text.encode("ascii") for text in texts])
+                if len(digests) != size:
+                    raise RuntimeError(
+                        f"后端 {args.backend} 的 digest_hex_many 返回 "
+                        f"{len(digests)} 个结果，期望 {size}"
+                    )
+
+                for offset in range(size):
+                    if _STOP[0]:
+                        state, reason = "paused", "signal"
+                        stop_outer = True
+                        break
+                    if args.max_trials is not None and trials - base_trials >= args.max_trials:
+                        state, reason = "paused", "max_trials"
+                        stop_outer = True
+                        break
+
+                    text = texts[offset]
+                    digest = digests[offset]
+                    score = common_prefix(text, digest) if text[0] == digest[0] else 0
+
+                    if score > best_score:
+                        best_score, best_input, best_digest = score, text, digest
+
+                    if score >= args.target_k:
+                        hits += 1
+                        results.write(
+                            {
+                                "kind": "hit",
+                                "score": score,
+                                "input": text,
+                                "digest": digest,
+                                "index": index,
+                                "index_hex": text,
+                                "batch_size": batch_size,
+                            }
+                        )
+                        if args.stop_on_hit:
+                            index += 1
+                            trials += 1
+                            state, reason = "completed", "hit"
+                            stop_outer = True
+                            break
+
+                    index += 1
+                    trials += 1
+
+                    flush_due = bool(
+                        flush_every and trials - last_flush_trials >= flush_every
+                    )
+                    if not flush_due and flush_seconds and (trials & 0xFFFF) == 0:
+                        flush_due = time.perf_counter() - last_flush_time >= flush_seconds
+                    if flush_due:
+                        payload = _status_payload(
+                            args=args, state="running", reason=None,
+                            start_index=original_start, end_index=end_index, next_index=index,
+                            trials=trials, hits=hits, best_score=best_score,
+                            best_input=best_input, best_digest=best_digest,
+                            started_at=started_at, run_started=run_started,
+                        )
+                        status_file.save(payload)
+                        if not args.quiet:
+                            print(
+                                f"trials={trials} next={index_to_hex(index)} "
+                                f"rate={payload['trials_per_second']} hits={hits}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                        last_flush_trials = trials
+                        last_flush_time = time.perf_counter()
+
+                if stop_outer:
+                    break
+            else:
+                state, reason = "completed", "end"
     except Exception as exc:  # noqa: BLE001 - 记录后继续抛出
         state, reason = "error", f"{type(exc).__name__}: {exc}"
         raise

@@ -88,6 +88,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_enum.add_argument(
         "--checkpoint-every", type=int, default=100_000, help="每多少次尝试保存一次检查点"
     )
+    p_enum.add_argument(
+        "--batch-size",
+        type=int,
+        default=0,
+        help="批量大小；0=自动（支持批量的后端用 4096，否则逐项）",
+    )
     p_enum.add_argument("--resume", action="store_true", help="从检查点继续")
     p_enum.add_argument(
         "--run-dir",
@@ -198,6 +204,7 @@ def _cmd_enumerate(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         mode=args.mode,
         seed=args.seed,
         checkpoint_every=args.checkpoint_every,
+        batch_size=args.batch_size,
     )
     if run_dir is not None:
         manifest_path = run_dir / "manifest.json"
