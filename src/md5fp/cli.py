@@ -145,6 +145,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="任一 worker 命中后终止所有 worker（结果仍会完整合并）",
     )
+    p_pool.add_argument(
+        "--worker-flush-every",
+        type=int,
+        default=0,
+        help="worker 每多少次尝试写状态；0=只按时间（默认，降低落盘开销）",
+    )
+    p_pool.add_argument(
+        "--worker-flush-seconds",
+        type=float,
+        default=5.0,
+        help="worker 至少每隔多少秒写一次状态（默认 5）",
+    )
 
     p_bench = sub.add_parser("bench", help="多后端吞吐基准（P-0005）")
     p_bench.add_argument("--backend", default="all", help="all 或后端名")
@@ -314,6 +326,8 @@ def _cmd_pool(args: argparse.Namespace) -> int:
             max_concurrent=args.max_concurrent,
             worker_max_trials=args.worker_max_trials,
             stop_on_hit=args.stop_on_hit,
+            flush_every=args.worker_flush_every,
+            flush_seconds=args.worker_flush_seconds,
         )
     except (ValueError, FileNotFoundError) as exc:
         print(str(exc), file=sys.stderr)
