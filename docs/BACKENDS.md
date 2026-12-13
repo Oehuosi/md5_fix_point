@@ -11,6 +11,7 @@
 **目标**
 
 - 同一套搜索/观测逻辑可以运行在 Python、C/C++/Rust 标量、CPU 向量指令与 GPU 上；
+- 支持单机多后端并行（进程级分片 / 进程内组合后端）与多机分片；
 - 两种入口都保持可用：
   - `walk`：单文件、零依赖、单核、有序、可断点续跑（边缘设备）；
   - `md5fp enumerate` / `orbit`：包内常规入口；
@@ -42,6 +43,7 @@ flowchart TB
         NV["NVIDIA CUDA"]
         AMD["AMD HIP / ROCm"]
         OCL["OpenCL / Vulkan<br/>Intel 核显 · Mali · AMD"]
+        NPU["NPU / DSA<br/>Intel NPU · AMD XDNA · Hexagon · ANE"]
     end
     W -->|默认内置| P
     W -.->|安装 md5fp 或 --backend-module| R
@@ -53,6 +55,7 @@ flowchart TB
     R -.-> NV
     R -.-> AMD
     R -.-> OCL
+    R -.-> NPU
 ```
 
 ASCII 版本（便于纯文本环境阅读）：
@@ -67,8 +70,8 @@ ASCII 版本（便于纯文本环境阅读）：
         ^                                        |
         |                              +---------+---------+---------+
         |                              |         |         |         |
-     （可选）                       Python   C/C++/Rust  SIMD      GPU
-  --backend auto / --backend-module  (已实现)  (计划)    (计划)    (计划)
+     （可选）                       Python   C/C++/Rust  SIMD      GPU      NPU/DSA
+  --backend auto / --backend-module  (已实现)  (计划)    (计划)    (计划)   (后期)
 ```
 
 ### 2.1 入口层
@@ -170,8 +173,17 @@ ASCII 版本（便于纯文本环境阅读）：
 | CPU 向量 | RISC-V RVV | 计划 |
 | GPU | NVIDIA CUDA | 计划 |
 | GPU | **AMD HIP / ROCm** | 计划 |
+| GPU | **Intel oneAPI / SYCL** | 计划 |
 | GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | 计划 |
 | GPU | Vulkan compute（跨厂商兜底） | 可选 |
+| NPU / DSA | Intel NPU（OpenVINO） | 后期 |
+| NPU / DSA | AMD XDNA（Ryzen AI） | 后期 |
+| NPU / DSA | Qualcomm Hexagon | 后期 |
+| NPU / DSA | Apple ANE（CoreML） | 后期 |
+| NPU / DSA | 厂商专用 DSA 加速器 | 视硬件 |
+
+> NPU/DSA 的编程模型通常面向张量算子，MD5 这类整数哈希能否高效映射
+> 需要逐设备评估；框架只要求实现 `digest_hex`/`score_many`，不限制实现方式。
 
 OpenCL/Vulkan 作为跨厂商兜底，HIP/ROCm 作为 AMD 高性能路径，
 CUDA 作为 NVIDIA 路径；三者可以共享同一套内核源码或代码生成。
@@ -216,3 +228,75 @@ src/md5fp/
 4. **NVIDIA CUDA → AMD HIP/ROCm → OpenCL/Vulkan**：GPU 路径按硬件可得性推进。
 
 每一步都先过 `validate()`，再谈吞吐。
+
+---
+
+## 12. 多后端并行
+
+可以，分两个层次，建议先做进程级、再做进程内组合。
+
+### 12.1 进程级分片（推荐先做）
+
+每台机器上的每个设备/后端一个进程，索引空间切成互不重叠的区间：
+
+```
+协调器
+ ├── worker A: --backend avx512 --start 0x0      --end 0x4000...
+ ├── worker B: --backend cuda   --start 0x4000... --end 0x8000...
+ └── worker C: --backend rocm   --start 0x8000... --end 0xc000...
+       每个 worker 写 status.json + results.jsonl
+协调器按 index 去重合并（命中天然唯一）
+```
+
+- 与现有 `walk`/`enumerate` 的 counter 分片天然契合，也可跨机器；
+- 容错：某个 worker 挂了，只重跑它的区间；
+- 负载均衡：按 P-0005 实测的各后端吞吐分配区间长度；
+- 代价：需要一个协调器（后续可加 `md5fp pool` 生成计划、合并结果）。
+
+### 12.2 进程内组合后端（后续）
+
+`CompositeBackend` 实现 `score_many`，把批次分发给多个子后端：
+
+```
+搜索层 ──batch──► CompositeBackend ──┬── CPU 进程池（AVX-512 / Rust）
+                                     ├── CUDA
+                                     ├── HIP/ROCm
+                                     └── OpenCL / Vulkan
+       ◄──按 index 归并──────────────┘
+```
+
+需要解决的问题：
+
+- **批大小与背压**：设备吞吐可能差几个数量级，快设备要等慢设备；
+- **拖尾**：按吞吐加权分配批大小，避免慢设备决定整批完成时间；
+- **检查点水位线**：只有"连续完成"的最低 index 之前才能安全推进游标，
+  避免续跑出现空洞；
+- **设备内存与上下文**：GPU/NPU 各自的内存预算与驱动上下文隔离；
+- **错误处理**：某设备失败时降级到剩余设备，并记录；
+- **确定性**：结果按 index 归并，与单后端完全一致。
+
+结论：进程级分片先落地；`CompositeBackend` 等搜索层支持批处理后再做
+（与 §5 的分阶段一致）。
+
+### 12.3 `walk` 的定位
+
+`walk` 保持单进程、单核、单后端；多后端并行通过"多开几个 `walk` 进程，
+各绑一个后端和区间"实现，不破坏单文件零依赖的设计。
+
+---
+
+## 13. 校验策略：开发期对拍，生产期信任
+
+`validate()` 是**开发/集成阶段**的门槛，不是每次运行的固定开销。
+
+- **开发期**：`tests` 与 `md5fp bench` 强制 `validate()`；新后端必须与
+  `PythonBackend` 逐字节一致；
+- **生产期**：搜索入口（`enumerate`/`orbit`/`walk`）默认**不**调用
+  `validate()`，直接使用后端结果；
+- **认证指纹**：首次认证后，在 manifest 中记录后端名、版本、设备、驱动版本、
+  验证时间、参考样本哈希；
+- **重新验证的触发条件**：后端二进制或驱动变化、指纹不匹配、显式
+  `--validate`、CI；
+- **可选**：长时间运行时每隔 N 小时对固定样本做一次轻量自检。
+
+这样既避免每次运行都付出对拍成本，又能在环境变化时发现回归。
