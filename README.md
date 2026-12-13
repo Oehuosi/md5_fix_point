@@ -133,9 +133,10 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 ## 多后端框架
 
 搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）、
-C/C++/Rust 标量后端，以及 x86 AVX2 / AVX-512 索引评分；后续按同一接口接入
-ARM NEON/SVE、RISC-V RVV 与 GPU（NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI、
-OpenCL）。`md5fp bench` 提供 P-0005 的正确性对拍与吞吐基准。详见
+C/C++/Rust 标量后端，以及 x86 AVX2 / AVX-512 索引评分；开发机 AMD Radeon
+780M 的 OpenCL（Rusticl）后端开发中，Vulkan compute 排在其后。后续按同一接口
+接入 ARM NEON/SVE、RISC-V RVV 与 NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI。
+`md5fp bench` 提供 P-0005 的正确性对拍与吞吐基准。详见
 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
 
 ```bash
@@ -143,7 +144,8 @@ python native/build.py                          # 可选：构建 C/C++/Rust 原
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
 md5fp pool --start 0 --end 100000000 --target-k 8 \
-           --worker cpu:3 --worker gpu:1 --run-dir runs/pool-demo   # 进程级多后端分片
+           --worker cpu:3 --worker gpu:1 --stop-on-hit \
+           --run-dir runs/pool-demo                        # 进程级多后端分片
 ```
 
 原生后端通过共享库 + ctypes 接入，包含标量、8 路 multi-buffer、x86 AVX2 与

@@ -15,7 +15,10 @@
   （C/C++/Rust）**：已完成（裸 `index_scores` splitmix：Rust 6.44 → 13.58 M/s）；
 - 搜索层整批 bookkeeping：已完成（完整搜索 `enumerate`/`walk` 达 12–13 M/s，
   与裸评分基本同速）；
-- 当前下一步：ARM NEON / SVE、RISC-V RVV。
+- `pool --stop-on-hit` 与 worker 按时间 flush：已完成（8 worker 聚合约 91 M/s），
+  k=8 / k=9 验证通过；
+- 当前下一步：当前开发机的 GPU 后端（OpenCL / Rusticl，随后 Vulkan）；
+  ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
 
 ---
 
@@ -41,8 +44,8 @@
 
 **实测吞吐**（开发机，AMD Ryzen 7 7840H）：纯 Python 单核 `counter` 1.94 M/s、
 8 物理核聚合 15.3 M/s；接入原生 AVX-512 后单核 `walk`/`enumerate` 约
-11.7–13.1 M/s，8 核约 100 M/s。按当前原生吞吐推算：$k=10$ 八核约 3 小时，
-$k=11$ 约 2 天，$k=12$ 约 1 个月。
+11.7–13.1 M/s，8 worker pool 聚合实测约 **91 M/s**（各 worker 按时间 flush）。
+按此推算：$k=10$ 八核约 3.4 小时，$k=11$ 约 2.2 天，$k=12$ 约 36 天。
 
 **验收**：P-0001 / P-0002 / P-0003 完成并给出与理论模型的定量对比（已完成）；
 P-0004 的完整搜索在 Phase 2 后放到部署机执行。
@@ -54,6 +57,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [x] `md5fp bench`（P-0005 框架：正确性对拍 + 单条/批量吞吐）
 - [x] `walk` 可插拔后端（默认单文件零依赖，`--backend` / `--backend-module`）
 - [x] `md5fp pool` 进程级多后端分片协调器（权重切区间、并发、合并、续跑）
+- [x] `pool --stop-on-hit`：任一 worker 命中后终止其余 worker（k=8/k=9 已验证）
 - [ ] 认证指纹（Phase 2）
 - [x] 搜索层批量化（Phase 3）
 - [ ] `CompositeBackend` 进程内多设备融合（Phase 3–4）
@@ -104,8 +108,8 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 - [ ] NVIDIA（CUDA）
 - [ ] AMD（HIP / ROCm）
 - [ ] Intel（oneAPI / SYCL）
-- [ ] OpenCL（AMD / Intel 核显 / ARM Mali）
-- [ ] Vulkan compute（跨厂商兜底，可选）
+- [~] OpenCL（AMD / Intel 核显 / ARM Mali）：Rusticl / Radeon 780M 开发中
+- [ ] Vulkan compute（跨厂商兜底）：OpenCL 完成之后实现
 - [ ] 单机多设备并行（`CompositeBackend` 或 pool 组合）
 
 **验收**：单卡吞吐达到 10–100 GH/s 量级；结果一致性测试通过。
@@ -126,7 +130,7 @@ P-0004 的完整搜索在 Phase 2 后放到部署机执行。
 
 | 架构 | 标量 | 向量 | GPU | NPU / DSA | 现状 |
 |---|---|---|---|---|---|
-| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ✅ | CUDA / HIP / oneAPI / OpenCL ⏳ | Intel NPU 💤 | 标量 + AVX2 + AVX-512 已接入 |
+| x86-64 | Python ✅ · C/C++/Rust ✅（标量 + 批量） | AVX2 / AVX-512 ✅ | OpenCL 🚧 · CUDA/HIP/oneAPI ⏳ · Vulkan ⏳ | Intel NPU 💤 | 标量 + AVX2 + AVX-512 已接入；iGPU OpenCL 开发中 |
 | ARM64 | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | NEON / SVE ⏳ | Mali OpenCL ⏳ | Hexagon / ANE 💤 | Python + pool 可用 |
 | RISC-V | Python ✅ · C/C++/Rust ✅（源码可移植，待实机验证） | RVV ⏳ | — | 厂商专用 DSA 💤 | Python 可用 |
 

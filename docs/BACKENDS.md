@@ -310,17 +310,28 @@ src/md5fp/
 
 ```bash
 md5fp pool --start 0 --end 100000000 --target-k 8 \
-           --worker cpu:3 --worker gpu:1 \
+           --worker cpu:3 --worker gpu:1 --stop-on-hit \
            --run-dir runs/pool-demo
 
 # 只生成计划 / 只合并结果 / 续跑
 md5fp pool --start 0 --end 100000000 --worker cpu:3 --plan-only --run-dir runs/pool-demo
 md5fp pool --merge-only --run-dir runs/pool-demo
-md5fp pool --resume --run-dir runs/pool-demo
+md5fp pool --resume --stop-on-hit --run-dir runs/pool-demo
 ```
 
 `--worker backend[:weight]` 可重复；缺省使用所有可用后端。每个 worker 是一个
 独立的 `md5fp walk` 进程，产物在 `<run-dir>/workers/<name>/` 下。
+
+`--stop-on-hit` 会把 `walk --stop-on-hit` 透传给每个 worker，并由协调器每
+50 ms 扫描各 worker 的 `results.jsonl`：任一 worker 写出命中后，立即向其余
+worker 发送 `SIGTERM`。收到信号的 worker 会走 `walk` 的信号处理路径保存
+`paused` / `signal` 状态。合并时只要存在命中，pool 状态即为
+`completed` / `hit`，`coverage` 保留实际处理进度，因此可能小于 1。
+
+pool 默认给 worker 传 `--flush-every 0 --flush-seconds 5`，即只按时间写状态。
+实测 8 个 `native_rust` worker 的聚合吞吐约 **91 M/s**；若沿用每 10 万次
+flush，会因 8 个进程频繁原子落盘降到约 56–60 M/s。命中结果本身逐条
+`fsync`，因此降低状态频率不影响 `--stop-on-hit` 的及时性。
 
 ### 12.2 进程内组合后端（后续）
 

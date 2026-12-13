@@ -74,6 +74,16 @@
     },
     "notes": "AVX-512 已接入（C/C++/Rust，16 路）；裸 index_scores 最高 13.58 M/s（Rust AVX-512）。批处理路径已改为整批 bookkeeping（C 层 max/index，仅在命中时扫描逐项），完整搜索与裸评分基本同速（native_rust 约 13 M/s，python counter 约 1.9 M/s）。walk 数字关闭了状态 flush 以测纯吞吐。优先级：native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
+  "pool": {
+    "workers": 8,
+    "backend": "native_rust",
+    "trials": 8000000000,
+    "seconds": 87.98,
+    "aggregate_mhps": 90.93,
+    "per_worker_mhps": 11.37,
+    "worker_flush": "flush_every=0, flush_seconds=5（pool 默认）",
+    "note": "8 个 walk 进程，每个 1e9 trials；未启用 stop-on-hit。默认每 10 万次 flush 时聚合吞吐约 56–60 M/s，落盘开销明显。"
+  },
   "index_scores_impls": {
     "unit": "M/s, splitmix, direct index_scores, 10,000,000 trials",
     "native_c": {
