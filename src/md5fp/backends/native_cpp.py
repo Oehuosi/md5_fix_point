@@ -11,6 +11,6 @@ class NativeCppBackend(NativeBackend):
     name = "native_cpp"
     description = "C++ 编译（与 C 共用核心：multi-buffer + AVX2）"
     device = "cpu"
-    priority = 20
+    priority = 15
     supports_batch = True
     library_stem = "md5fp_cpp"
