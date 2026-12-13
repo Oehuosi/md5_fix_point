@@ -1,0 +1,885 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#extension GL_EXT_shader_8bit_storage : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 0) buffer Scores { uint8_t scores[]; };
+layout(std430, binding = 1) buffer GroupMax { uint group_max[]; };
+
+layout(push_constant) uniform Params {
+    uint64_t start_hi;
+    uint64_t start_lo;
+    uint64_t seed;
+    uint mode;
+    uint count;
+} pc;
+
+shared uint scratch[256];
+
+uint rotl32(uint x, uint n) { return (x << n) | (x >> (32u - n)); }
+uint hex_ascii(uint v) { uint n = v & 0xFu; return 0x30u + n + ((n > 9u) ? 0x27u : 0u); }
+uint pack4(uint n0, uint n1, uint n2, uint n3) {
+    return hex_ascii(n0) | (hex_ascii(n1) << 8) | (hex_ascii(n2) << 16) | (hex_ascii(n3) << 24);
+}
+uint64_t u64(uint hi, uint lo) { return (uint64_t(hi) << 32) | uint64_t(lo); }
+uint64_t splitmix64(uint64_t x) {
+    x += u64(0x9E3779B9u, 0x7F4A7C15u);
+    uint64_t z = x;
+    z = (z ^ (z >> 30)) * u64(0xBF58476Du, 0x1CE4E5B9u);
+    z = (z ^ (z >> 27)) * u64(0x94D049BBu, 0x133111EBu);
+    return z ^ (z >> 31);
+}
+#define F(b, c, d) (((b) & (c)) | (~(b) & (d)))
+#define G(b, c, d) (((d) & (b)) | (~(d) & (c)))
+#define H(b, c, d) ((b) ^ (c) ^ (d))
+#define I(b, c, d) ((c) ^ ((b) | ~(d)))
+#define STEP(f, a, b, c, d, x, t, s) { \
+    (a) += f((b), (c), (d)) + (x) + (t); \
+    (a) = rotl32((a), (s)); \
+    (a) += (b); \
+}
+
+void main() {
+    uint lid = gl_LocalInvocationIndex;
+    uint64_t base = uint64_t(gl_GlobalInvocationID.x) * uint64_t(8);
+    uint item_max = 0u;
+
+    uint64_t gid0 = base + uint64_t(0);
+    uint64_t idx_lo0 = pc.start_lo + gid0;
+    uint64_t idx_hi0 = pc.start_hi + ((idx_lo0 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi0, vlo0;
+    if (pc.mode == 0u) { vhi0 = idx_hi0; vlo0 = idx_lo0; }
+    else { vhi0 = splitmix64(idx_hi0 ^ pc.seed); vlo0 = splitmix64(idx_lo0); }
+    uint h0_0 = uint(vhi0 >> 32); uint h1_0 = uint(vhi0);
+    uint l0_0 = uint(vlo0 >> 32); uint l1_0 = uint(vlo0);
+    uint m0_0 = pack4(h0_0 >> 28, h0_0 >> 24, h0_0 >> 20, h0_0 >> 16);
+    uint m0_1 = pack4(h0_0 >> 12, h0_0 >> 8,  h0_0 >> 4,  h0_0);
+    uint m0_2 = pack4(h1_0 >> 28, h1_0 >> 24, h1_0 >> 20, h1_0 >> 16);
+    uint m0_3 = pack4(h1_0 >> 12, h1_0 >> 8,  h1_0 >> 4,  h1_0);
+    uint m0_4 = pack4(l0_0 >> 28, l0_0 >> 24, l0_0 >> 20, l0_0 >> 16);
+    uint m0_5 = pack4(l0_0 >> 12, l0_0 >> 8,  l0_0 >> 4,  l0_0);
+    uint m0_6 = pack4(l1_0 >> 28, l1_0 >> 24, l1_0 >> 20, l1_0 >> 16);
+    uint m0_7 = pack4(l1_0 >> 12, l1_0 >> 8,  l1_0 >> 4,  l1_0);
+    uint m0_8 = 0x00000080u; uint m0_9 = 0u; uint m0_10 = 0u; uint m0_11 = 0u;
+    uint m0_12 = 0u; uint m0_13 = 0u; uint m0_14 = 256u; uint m0_15 = 0u;
+    uint A0 = 0x67452301u; uint B0 = 0xefcdab89u; uint C0 = 0x98badcfeu; uint D0 = 0x10325476u;
+    uint64_t gid1 = base + uint64_t(1);
+    uint64_t idx_lo1 = pc.start_lo + gid1;
+    uint64_t idx_hi1 = pc.start_hi + ((idx_lo1 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi1, vlo1;
+    if (pc.mode == 0u) { vhi1 = idx_hi1; vlo1 = idx_lo1; }
+    else { vhi1 = splitmix64(idx_hi1 ^ pc.seed); vlo1 = splitmix64(idx_lo1); }
+    uint h0_1 = uint(vhi1 >> 32); uint h1_1 = uint(vhi1);
+    uint l0_1 = uint(vlo1 >> 32); uint l1_1 = uint(vlo1);
+    uint m1_0 = pack4(h0_1 >> 28, h0_1 >> 24, h0_1 >> 20, h0_1 >> 16);
+    uint m1_1 = pack4(h0_1 >> 12, h0_1 >> 8,  h0_1 >> 4,  h0_1);
+    uint m1_2 = pack4(h1_1 >> 28, h1_1 >> 24, h1_1 >> 20, h1_1 >> 16);
+    uint m1_3 = pack4(h1_1 >> 12, h1_1 >> 8,  h1_1 >> 4,  h1_1);
+    uint m1_4 = pack4(l0_1 >> 28, l0_1 >> 24, l0_1 >> 20, l0_1 >> 16);
+    uint m1_5 = pack4(l0_1 >> 12, l0_1 >> 8,  l0_1 >> 4,  l0_1);
+    uint m1_6 = pack4(l1_1 >> 28, l1_1 >> 24, l1_1 >> 20, l1_1 >> 16);
+    uint m1_7 = pack4(l1_1 >> 12, l1_1 >> 8,  l1_1 >> 4,  l1_1);
+    uint m1_8 = 0x00000080u; uint m1_9 = 0u; uint m1_10 = 0u; uint m1_11 = 0u;
+    uint m1_12 = 0u; uint m1_13 = 0u; uint m1_14 = 256u; uint m1_15 = 0u;
+    uint A1 = 0x67452301u; uint B1 = 0xefcdab89u; uint C1 = 0x98badcfeu; uint D1 = 0x10325476u;
+    uint64_t gid2 = base + uint64_t(2);
+    uint64_t idx_lo2 = pc.start_lo + gid2;
+    uint64_t idx_hi2 = pc.start_hi + ((idx_lo2 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi2, vlo2;
+    if (pc.mode == 0u) { vhi2 = idx_hi2; vlo2 = idx_lo2; }
+    else { vhi2 = splitmix64(idx_hi2 ^ pc.seed); vlo2 = splitmix64(idx_lo2); }
+    uint h0_2 = uint(vhi2 >> 32); uint h1_2 = uint(vhi2);
+    uint l0_2 = uint(vlo2 >> 32); uint l1_2 = uint(vlo2);
+    uint m2_0 = pack4(h0_2 >> 28, h0_2 >> 24, h0_2 >> 20, h0_2 >> 16);
+    uint m2_1 = pack4(h0_2 >> 12, h0_2 >> 8,  h0_2 >> 4,  h0_2);
+    uint m2_2 = pack4(h1_2 >> 28, h1_2 >> 24, h1_2 >> 20, h1_2 >> 16);
+    uint m2_3 = pack4(h1_2 >> 12, h1_2 >> 8,  h1_2 >> 4,  h1_2);
+    uint m2_4 = pack4(l0_2 >> 28, l0_2 >> 24, l0_2 >> 20, l0_2 >> 16);
+    uint m2_5 = pack4(l0_2 >> 12, l0_2 >> 8,  l0_2 >> 4,  l0_2);
+    uint m2_6 = pack4(l1_2 >> 28, l1_2 >> 24, l1_2 >> 20, l1_2 >> 16);
+    uint m2_7 = pack4(l1_2 >> 12, l1_2 >> 8,  l1_2 >> 4,  l1_2);
+    uint m2_8 = 0x00000080u; uint m2_9 = 0u; uint m2_10 = 0u; uint m2_11 = 0u;
+    uint m2_12 = 0u; uint m2_13 = 0u; uint m2_14 = 256u; uint m2_15 = 0u;
+    uint A2 = 0x67452301u; uint B2 = 0xefcdab89u; uint C2 = 0x98badcfeu; uint D2 = 0x10325476u;
+    uint64_t gid3 = base + uint64_t(3);
+    uint64_t idx_lo3 = pc.start_lo + gid3;
+    uint64_t idx_hi3 = pc.start_hi + ((idx_lo3 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi3, vlo3;
+    if (pc.mode == 0u) { vhi3 = idx_hi3; vlo3 = idx_lo3; }
+    else { vhi3 = splitmix64(idx_hi3 ^ pc.seed); vlo3 = splitmix64(idx_lo3); }
+    uint h0_3 = uint(vhi3 >> 32); uint h1_3 = uint(vhi3);
+    uint l0_3 = uint(vlo3 >> 32); uint l1_3 = uint(vlo3);
+    uint m3_0 = pack4(h0_3 >> 28, h0_3 >> 24, h0_3 >> 20, h0_3 >> 16);
+    uint m3_1 = pack4(h0_3 >> 12, h0_3 >> 8,  h0_3 >> 4,  h0_3);
+    uint m3_2 = pack4(h1_3 >> 28, h1_3 >> 24, h1_3 >> 20, h1_3 >> 16);
+    uint m3_3 = pack4(h1_3 >> 12, h1_3 >> 8,  h1_3 >> 4,  h1_3);
+    uint m3_4 = pack4(l0_3 >> 28, l0_3 >> 24, l0_3 >> 20, l0_3 >> 16);
+    uint m3_5 = pack4(l0_3 >> 12, l0_3 >> 8,  l0_3 >> 4,  l0_3);
+    uint m3_6 = pack4(l1_3 >> 28, l1_3 >> 24, l1_3 >> 20, l1_3 >> 16);
+    uint m3_7 = pack4(l1_3 >> 12, l1_3 >> 8,  l1_3 >> 4,  l1_3);
+    uint m3_8 = 0x00000080u; uint m3_9 = 0u; uint m3_10 = 0u; uint m3_11 = 0u;
+    uint m3_12 = 0u; uint m3_13 = 0u; uint m3_14 = 256u; uint m3_15 = 0u;
+    uint A3 = 0x67452301u; uint B3 = 0xefcdab89u; uint C3 = 0x98badcfeu; uint D3 = 0x10325476u;
+    uint64_t gid4 = base + uint64_t(4);
+    uint64_t idx_lo4 = pc.start_lo + gid4;
+    uint64_t idx_hi4 = pc.start_hi + ((idx_lo4 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi4, vlo4;
+    if (pc.mode == 0u) { vhi4 = idx_hi4; vlo4 = idx_lo4; }
+    else { vhi4 = splitmix64(idx_hi4 ^ pc.seed); vlo4 = splitmix64(idx_lo4); }
+    uint h0_4 = uint(vhi4 >> 32); uint h1_4 = uint(vhi4);
+    uint l0_4 = uint(vlo4 >> 32); uint l1_4 = uint(vlo4);
+    uint m4_0 = pack4(h0_4 >> 28, h0_4 >> 24, h0_4 >> 20, h0_4 >> 16);
+    uint m4_1 = pack4(h0_4 >> 12, h0_4 >> 8,  h0_4 >> 4,  h0_4);
+    uint m4_2 = pack4(h1_4 >> 28, h1_4 >> 24, h1_4 >> 20, h1_4 >> 16);
+    uint m4_3 = pack4(h1_4 >> 12, h1_4 >> 8,  h1_4 >> 4,  h1_4);
+    uint m4_4 = pack4(l0_4 >> 28, l0_4 >> 24, l0_4 >> 20, l0_4 >> 16);
+    uint m4_5 = pack4(l0_4 >> 12, l0_4 >> 8,  l0_4 >> 4,  l0_4);
+    uint m4_6 = pack4(l1_4 >> 28, l1_4 >> 24, l1_4 >> 20, l1_4 >> 16);
+    uint m4_7 = pack4(l1_4 >> 12, l1_4 >> 8,  l1_4 >> 4,  l1_4);
+    uint m4_8 = 0x00000080u; uint m4_9 = 0u; uint m4_10 = 0u; uint m4_11 = 0u;
+    uint m4_12 = 0u; uint m4_13 = 0u; uint m4_14 = 256u; uint m4_15 = 0u;
+    uint A4 = 0x67452301u; uint B4 = 0xefcdab89u; uint C4 = 0x98badcfeu; uint D4 = 0x10325476u;
+    uint64_t gid5 = base + uint64_t(5);
+    uint64_t idx_lo5 = pc.start_lo + gid5;
+    uint64_t idx_hi5 = pc.start_hi + ((idx_lo5 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi5, vlo5;
+    if (pc.mode == 0u) { vhi5 = idx_hi5; vlo5 = idx_lo5; }
+    else { vhi5 = splitmix64(idx_hi5 ^ pc.seed); vlo5 = splitmix64(idx_lo5); }
+    uint h0_5 = uint(vhi5 >> 32); uint h1_5 = uint(vhi5);
+    uint l0_5 = uint(vlo5 >> 32); uint l1_5 = uint(vlo5);
+    uint m5_0 = pack4(h0_5 >> 28, h0_5 >> 24, h0_5 >> 20, h0_5 >> 16);
+    uint m5_1 = pack4(h0_5 >> 12, h0_5 >> 8,  h0_5 >> 4,  h0_5);
+    uint m5_2 = pack4(h1_5 >> 28, h1_5 >> 24, h1_5 >> 20, h1_5 >> 16);
+    uint m5_3 = pack4(h1_5 >> 12, h1_5 >> 8,  h1_5 >> 4,  h1_5);
+    uint m5_4 = pack4(l0_5 >> 28, l0_5 >> 24, l0_5 >> 20, l0_5 >> 16);
+    uint m5_5 = pack4(l0_5 >> 12, l0_5 >> 8,  l0_5 >> 4,  l0_5);
+    uint m5_6 = pack4(l1_5 >> 28, l1_5 >> 24, l1_5 >> 20, l1_5 >> 16);
+    uint m5_7 = pack4(l1_5 >> 12, l1_5 >> 8,  l1_5 >> 4,  l1_5);
+    uint m5_8 = 0x00000080u; uint m5_9 = 0u; uint m5_10 = 0u; uint m5_11 = 0u;
+    uint m5_12 = 0u; uint m5_13 = 0u; uint m5_14 = 256u; uint m5_15 = 0u;
+    uint A5 = 0x67452301u; uint B5 = 0xefcdab89u; uint C5 = 0x98badcfeu; uint D5 = 0x10325476u;
+    uint64_t gid6 = base + uint64_t(6);
+    uint64_t idx_lo6 = pc.start_lo + gid6;
+    uint64_t idx_hi6 = pc.start_hi + ((idx_lo6 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi6, vlo6;
+    if (pc.mode == 0u) { vhi6 = idx_hi6; vlo6 = idx_lo6; }
+    else { vhi6 = splitmix64(idx_hi6 ^ pc.seed); vlo6 = splitmix64(idx_lo6); }
+    uint h0_6 = uint(vhi6 >> 32); uint h1_6 = uint(vhi6);
+    uint l0_6 = uint(vlo6 >> 32); uint l1_6 = uint(vlo6);
+    uint m6_0 = pack4(h0_6 >> 28, h0_6 >> 24, h0_6 >> 20, h0_6 >> 16);
+    uint m6_1 = pack4(h0_6 >> 12, h0_6 >> 8,  h0_6 >> 4,  h0_6);
+    uint m6_2 = pack4(h1_6 >> 28, h1_6 >> 24, h1_6 >> 20, h1_6 >> 16);
+    uint m6_3 = pack4(h1_6 >> 12, h1_6 >> 8,  h1_6 >> 4,  h1_6);
+    uint m6_4 = pack4(l0_6 >> 28, l0_6 >> 24, l0_6 >> 20, l0_6 >> 16);
+    uint m6_5 = pack4(l0_6 >> 12, l0_6 >> 8,  l0_6 >> 4,  l0_6);
+    uint m6_6 = pack4(l1_6 >> 28, l1_6 >> 24, l1_6 >> 20, l1_6 >> 16);
+    uint m6_7 = pack4(l1_6 >> 12, l1_6 >> 8,  l1_6 >> 4,  l1_6);
+    uint m6_8 = 0x00000080u; uint m6_9 = 0u; uint m6_10 = 0u; uint m6_11 = 0u;
+    uint m6_12 = 0u; uint m6_13 = 0u; uint m6_14 = 256u; uint m6_15 = 0u;
+    uint A6 = 0x67452301u; uint B6 = 0xefcdab89u; uint C6 = 0x98badcfeu; uint D6 = 0x10325476u;
+    uint64_t gid7 = base + uint64_t(7);
+    uint64_t idx_lo7 = pc.start_lo + gid7;
+    uint64_t idx_hi7 = pc.start_hi + ((idx_lo7 < pc.start_lo) ? uint64_t(1) : uint64_t(0));
+    uint64_t vhi7, vlo7;
+    if (pc.mode == 0u) { vhi7 = idx_hi7; vlo7 = idx_lo7; }
+    else { vhi7 = splitmix64(idx_hi7 ^ pc.seed); vlo7 = splitmix64(idx_lo7); }
+    uint h0_7 = uint(vhi7 >> 32); uint h1_7 = uint(vhi7);
+    uint l0_7 = uint(vlo7 >> 32); uint l1_7 = uint(vlo7);
+    uint m7_0 = pack4(h0_7 >> 28, h0_7 >> 24, h0_7 >> 20, h0_7 >> 16);
+    uint m7_1 = pack4(h0_7 >> 12, h0_7 >> 8,  h0_7 >> 4,  h0_7);
+    uint m7_2 = pack4(h1_7 >> 28, h1_7 >> 24, h1_7 >> 20, h1_7 >> 16);
+    uint m7_3 = pack4(h1_7 >> 12, h1_7 >> 8,  h1_7 >> 4,  h1_7);
+    uint m7_4 = pack4(l0_7 >> 28, l0_7 >> 24, l0_7 >> 20, l0_7 >> 16);
+    uint m7_5 = pack4(l0_7 >> 12, l0_7 >> 8,  l0_7 >> 4,  l0_7);
+    uint m7_6 = pack4(l1_7 >> 28, l1_7 >> 24, l1_7 >> 20, l1_7 >> 16);
+    uint m7_7 = pack4(l1_7 >> 12, l1_7 >> 8,  l1_7 >> 4,  l1_7);
+    uint m7_8 = 0x00000080u; uint m7_9 = 0u; uint m7_10 = 0u; uint m7_11 = 0u;
+    uint m7_12 = 0u; uint m7_13 = 0u; uint m7_14 = 256u; uint m7_15 = 0u;
+    uint A7 = 0x67452301u; uint B7 = 0xefcdab89u; uint C7 = 0x98badcfeu; uint D7 = 0x10325476u;
+
+    STEP(F, A0, B0, C0, D0, m0_0, 0xd76aa478u, 7);
+    STEP(F, A1, B1, C1, D1, m1_0, 0xd76aa478u, 7);
+    STEP(F, A2, B2, C2, D2, m2_0, 0xd76aa478u, 7);
+    STEP(F, A3, B3, C3, D3, m3_0, 0xd76aa478u, 7);
+    STEP(F, A4, B4, C4, D4, m4_0, 0xd76aa478u, 7);
+    STEP(F, A5, B5, C5, D5, m5_0, 0xd76aa478u, 7);
+    STEP(F, A6, B6, C6, D6, m6_0, 0xd76aa478u, 7);
+    STEP(F, A7, B7, C7, D7, m7_0, 0xd76aa478u, 7);
+    STEP(F, D0, A0, B0, C0, m0_1, 0xe8c7b756u, 12);
+    STEP(F, D1, A1, B1, C1, m1_1, 0xe8c7b756u, 12);
+    STEP(F, D2, A2, B2, C2, m2_1, 0xe8c7b756u, 12);
+    STEP(F, D3, A3, B3, C3, m3_1, 0xe8c7b756u, 12);
+    STEP(F, D4, A4, B4, C4, m4_1, 0xe8c7b756u, 12);
+    STEP(F, D5, A5, B5, C5, m5_1, 0xe8c7b756u, 12);
+    STEP(F, D6, A6, B6, C6, m6_1, 0xe8c7b756u, 12);
+    STEP(F, D7, A7, B7, C7, m7_1, 0xe8c7b756u, 12);
+    STEP(F, C0, D0, A0, B0, m0_2, 0x242070dbu, 17);
+    STEP(F, C1, D1, A1, B1, m1_2, 0x242070dbu, 17);
+    STEP(F, C2, D2, A2, B2, m2_2, 0x242070dbu, 17);
+    STEP(F, C3, D3, A3, B3, m3_2, 0x242070dbu, 17);
+    STEP(F, C4, D4, A4, B4, m4_2, 0x242070dbu, 17);
+    STEP(F, C5, D5, A5, B5, m5_2, 0x242070dbu, 17);
+    STEP(F, C6, D6, A6, B6, m6_2, 0x242070dbu, 17);
+    STEP(F, C7, D7, A7, B7, m7_2, 0x242070dbu, 17);
+    STEP(F, B0, C0, D0, A0, m0_3, 0xc1bdceeeu, 22);
+    STEP(F, B1, C1, D1, A1, m1_3, 0xc1bdceeeu, 22);
+    STEP(F, B2, C2, D2, A2, m2_3, 0xc1bdceeeu, 22);
+    STEP(F, B3, C3, D3, A3, m3_3, 0xc1bdceeeu, 22);
+    STEP(F, B4, C4, D4, A4, m4_3, 0xc1bdceeeu, 22);
+    STEP(F, B5, C5, D5, A5, m5_3, 0xc1bdceeeu, 22);
+    STEP(F, B6, C6, D6, A6, m6_3, 0xc1bdceeeu, 22);
+    STEP(F, B7, C7, D7, A7, m7_3, 0xc1bdceeeu, 22);
+    STEP(F, A0, B0, C0, D0, m0_4, 0xf57c0fafu, 7);
+    STEP(F, A1, B1, C1, D1, m1_4, 0xf57c0fafu, 7);
+    STEP(F, A2, B2, C2, D2, m2_4, 0xf57c0fafu, 7);
+    STEP(F, A3, B3, C3, D3, m3_4, 0xf57c0fafu, 7);
+    STEP(F, A4, B4, C4, D4, m4_4, 0xf57c0fafu, 7);
+    STEP(F, A5, B5, C5, D5, m5_4, 0xf57c0fafu, 7);
+    STEP(F, A6, B6, C6, D6, m6_4, 0xf57c0fafu, 7);
+    STEP(F, A7, B7, C7, D7, m7_4, 0xf57c0fafu, 7);
+    STEP(F, D0, A0, B0, C0, m0_5, 0x4787c62au, 12);
+    STEP(F, D1, A1, B1, C1, m1_5, 0x4787c62au, 12);
+    STEP(F, D2, A2, B2, C2, m2_5, 0x4787c62au, 12);
+    STEP(F, D3, A3, B3, C3, m3_5, 0x4787c62au, 12);
+    STEP(F, D4, A4, B4, C4, m4_5, 0x4787c62au, 12);
+    STEP(F, D5, A5, B5, C5, m5_5, 0x4787c62au, 12);
+    STEP(F, D6, A6, B6, C6, m6_5, 0x4787c62au, 12);
+    STEP(F, D7, A7, B7, C7, m7_5, 0x4787c62au, 12);
+    STEP(F, C0, D0, A0, B0, m0_6, 0xa8304613u, 17);
+    STEP(F, C1, D1, A1, B1, m1_6, 0xa8304613u, 17);
+    STEP(F, C2, D2, A2, B2, m2_6, 0xa8304613u, 17);
+    STEP(F, C3, D3, A3, B3, m3_6, 0xa8304613u, 17);
+    STEP(F, C4, D4, A4, B4, m4_6, 0xa8304613u, 17);
+    STEP(F, C5, D5, A5, B5, m5_6, 0xa8304613u, 17);
+    STEP(F, C6, D6, A6, B6, m6_6, 0xa8304613u, 17);
+    STEP(F, C7, D7, A7, B7, m7_6, 0xa8304613u, 17);
+    STEP(F, B0, C0, D0, A0, m0_7, 0xfd469501u, 22);
+    STEP(F, B1, C1, D1, A1, m1_7, 0xfd469501u, 22);
+    STEP(F, B2, C2, D2, A2, m2_7, 0xfd469501u, 22);
+    STEP(F, B3, C3, D3, A3, m3_7, 0xfd469501u, 22);
+    STEP(F, B4, C4, D4, A4, m4_7, 0xfd469501u, 22);
+    STEP(F, B5, C5, D5, A5, m5_7, 0xfd469501u, 22);
+    STEP(F, B6, C6, D6, A6, m6_7, 0xfd469501u, 22);
+    STEP(F, B7, C7, D7, A7, m7_7, 0xfd469501u, 22);
+    STEP(F, A0, B0, C0, D0, m0_8, 0x698098d8u, 7);
+    STEP(F, A1, B1, C1, D1, m1_8, 0x698098d8u, 7);
+    STEP(F, A2, B2, C2, D2, m2_8, 0x698098d8u, 7);
+    STEP(F, A3, B3, C3, D3, m3_8, 0x698098d8u, 7);
+    STEP(F, A4, B4, C4, D4, m4_8, 0x698098d8u, 7);
+    STEP(F, A5, B5, C5, D5, m5_8, 0x698098d8u, 7);
+    STEP(F, A6, B6, C6, D6, m6_8, 0x698098d8u, 7);
+    STEP(F, A7, B7, C7, D7, m7_8, 0x698098d8u, 7);
+    STEP(F, D0, A0, B0, C0, m0_9, 0x8b44f7afu, 12);
+    STEP(F, D1, A1, B1, C1, m1_9, 0x8b44f7afu, 12);
+    STEP(F, D2, A2, B2, C2, m2_9, 0x8b44f7afu, 12);
+    STEP(F, D3, A3, B3, C3, m3_9, 0x8b44f7afu, 12);
+    STEP(F, D4, A4, B4, C4, m4_9, 0x8b44f7afu, 12);
+    STEP(F, D5, A5, B5, C5, m5_9, 0x8b44f7afu, 12);
+    STEP(F, D6, A6, B6, C6, m6_9, 0x8b44f7afu, 12);
+    STEP(F, D7, A7, B7, C7, m7_9, 0x8b44f7afu, 12);
+    STEP(F, C0, D0, A0, B0, m0_10, 0xffff5bb1u, 17);
+    STEP(F, C1, D1, A1, B1, m1_10, 0xffff5bb1u, 17);
+    STEP(F, C2, D2, A2, B2, m2_10, 0xffff5bb1u, 17);
+    STEP(F, C3, D3, A3, B3, m3_10, 0xffff5bb1u, 17);
+    STEP(F, C4, D4, A4, B4, m4_10, 0xffff5bb1u, 17);
+    STEP(F, C5, D5, A5, B5, m5_10, 0xffff5bb1u, 17);
+    STEP(F, C6, D6, A6, B6, m6_10, 0xffff5bb1u, 17);
+    STEP(F, C7, D7, A7, B7, m7_10, 0xffff5bb1u, 17);
+    STEP(F, B0, C0, D0, A0, m0_11, 0x895cd7beu, 22);
+    STEP(F, B1, C1, D1, A1, m1_11, 0x895cd7beu, 22);
+    STEP(F, B2, C2, D2, A2, m2_11, 0x895cd7beu, 22);
+    STEP(F, B3, C3, D3, A3, m3_11, 0x895cd7beu, 22);
+    STEP(F, B4, C4, D4, A4, m4_11, 0x895cd7beu, 22);
+    STEP(F, B5, C5, D5, A5, m5_11, 0x895cd7beu, 22);
+    STEP(F, B6, C6, D6, A6, m6_11, 0x895cd7beu, 22);
+    STEP(F, B7, C7, D7, A7, m7_11, 0x895cd7beu, 22);
+    STEP(F, A0, B0, C0, D0, m0_12, 0x6b901122u, 7);
+    STEP(F, A1, B1, C1, D1, m1_12, 0x6b901122u, 7);
+    STEP(F, A2, B2, C2, D2, m2_12, 0x6b901122u, 7);
+    STEP(F, A3, B3, C3, D3, m3_12, 0x6b901122u, 7);
+    STEP(F, A4, B4, C4, D4, m4_12, 0x6b901122u, 7);
+    STEP(F, A5, B5, C5, D5, m5_12, 0x6b901122u, 7);
+    STEP(F, A6, B6, C6, D6, m6_12, 0x6b901122u, 7);
+    STEP(F, A7, B7, C7, D7, m7_12, 0x6b901122u, 7);
+    STEP(F, D0, A0, B0, C0, m0_13, 0xfd987193u, 12);
+    STEP(F, D1, A1, B1, C1, m1_13, 0xfd987193u, 12);
+    STEP(F, D2, A2, B2, C2, m2_13, 0xfd987193u, 12);
+    STEP(F, D3, A3, B3, C3, m3_13, 0xfd987193u, 12);
+    STEP(F, D4, A4, B4, C4, m4_13, 0xfd987193u, 12);
+    STEP(F, D5, A5, B5, C5, m5_13, 0xfd987193u, 12);
+    STEP(F, D6, A6, B6, C6, m6_13, 0xfd987193u, 12);
+    STEP(F, D7, A7, B7, C7, m7_13, 0xfd987193u, 12);
+    STEP(F, C0, D0, A0, B0, m0_14, 0xa679438eu, 17);
+    STEP(F, C1, D1, A1, B1, m1_14, 0xa679438eu, 17);
+    STEP(F, C2, D2, A2, B2, m2_14, 0xa679438eu, 17);
+    STEP(F, C3, D3, A3, B3, m3_14, 0xa679438eu, 17);
+    STEP(F, C4, D4, A4, B4, m4_14, 0xa679438eu, 17);
+    STEP(F, C5, D5, A5, B5, m5_14, 0xa679438eu, 17);
+    STEP(F, C6, D6, A6, B6, m6_14, 0xa679438eu, 17);
+    STEP(F, C7, D7, A7, B7, m7_14, 0xa679438eu, 17);
+    STEP(F, B0, C0, D0, A0, m0_15, 0x49b40821u, 22);
+    STEP(F, B1, C1, D1, A1, m1_15, 0x49b40821u, 22);
+    STEP(F, B2, C2, D2, A2, m2_15, 0x49b40821u, 22);
+    STEP(F, B3, C3, D3, A3, m3_15, 0x49b40821u, 22);
+    STEP(F, B4, C4, D4, A4, m4_15, 0x49b40821u, 22);
+    STEP(F, B5, C5, D5, A5, m5_15, 0x49b40821u, 22);
+    STEP(F, B6, C6, D6, A6, m6_15, 0x49b40821u, 22);
+    STEP(F, B7, C7, D7, A7, m7_15, 0x49b40821u, 22);
+    STEP(G, A0, B0, C0, D0, m0_1, 0xf61e2562u, 5);
+    STEP(G, A1, B1, C1, D1, m1_1, 0xf61e2562u, 5);
+    STEP(G, A2, B2, C2, D2, m2_1, 0xf61e2562u, 5);
+    STEP(G, A3, B3, C3, D3, m3_1, 0xf61e2562u, 5);
+    STEP(G, A4, B4, C4, D4, m4_1, 0xf61e2562u, 5);
+    STEP(G, A5, B5, C5, D5, m5_1, 0xf61e2562u, 5);
+    STEP(G, A6, B6, C6, D6, m6_1, 0xf61e2562u, 5);
+    STEP(G, A7, B7, C7, D7, m7_1, 0xf61e2562u, 5);
+    STEP(G, D0, A0, B0, C0, m0_6, 0xc040b340u, 9);
+    STEP(G, D1, A1, B1, C1, m1_6, 0xc040b340u, 9);
+    STEP(G, D2, A2, B2, C2, m2_6, 0xc040b340u, 9);
+    STEP(G, D3, A3, B3, C3, m3_6, 0xc040b340u, 9);
+    STEP(G, D4, A4, B4, C4, m4_6, 0xc040b340u, 9);
+    STEP(G, D5, A5, B5, C5, m5_6, 0xc040b340u, 9);
+    STEP(G, D6, A6, B6, C6, m6_6, 0xc040b340u, 9);
+    STEP(G, D7, A7, B7, C7, m7_6, 0xc040b340u, 9);
+    STEP(G, C0, D0, A0, B0, m0_11, 0x265e5a51u, 14);
+    STEP(G, C1, D1, A1, B1, m1_11, 0x265e5a51u, 14);
+    STEP(G, C2, D2, A2, B2, m2_11, 0x265e5a51u, 14);
+    STEP(G, C3, D3, A3, B3, m3_11, 0x265e5a51u, 14);
+    STEP(G, C4, D4, A4, B4, m4_11, 0x265e5a51u, 14);
+    STEP(G, C5, D5, A5, B5, m5_11, 0x265e5a51u, 14);
+    STEP(G, C6, D6, A6, B6, m6_11, 0x265e5a51u, 14);
+    STEP(G, C7, D7, A7, B7, m7_11, 0x265e5a51u, 14);
+    STEP(G, B0, C0, D0, A0, m0_0, 0xe9b6c7aau, 20);
+    STEP(G, B1, C1, D1, A1, m1_0, 0xe9b6c7aau, 20);
+    STEP(G, B2, C2, D2, A2, m2_0, 0xe9b6c7aau, 20);
+    STEP(G, B3, C3, D3, A3, m3_0, 0xe9b6c7aau, 20);
+    STEP(G, B4, C4, D4, A4, m4_0, 0xe9b6c7aau, 20);
+    STEP(G, B5, C5, D5, A5, m5_0, 0xe9b6c7aau, 20);
+    STEP(G, B6, C6, D6, A6, m6_0, 0xe9b6c7aau, 20);
+    STEP(G, B7, C7, D7, A7, m7_0, 0xe9b6c7aau, 20);
+    STEP(G, A0, B0, C0, D0, m0_5, 0xd62f105du, 5);
+    STEP(G, A1, B1, C1, D1, m1_5, 0xd62f105du, 5);
+    STEP(G, A2, B2, C2, D2, m2_5, 0xd62f105du, 5);
+    STEP(G, A3, B3, C3, D3, m3_5, 0xd62f105du, 5);
+    STEP(G, A4, B4, C4, D4, m4_5, 0xd62f105du, 5);
+    STEP(G, A5, B5, C5, D5, m5_5, 0xd62f105du, 5);
+    STEP(G, A6, B6, C6, D6, m6_5, 0xd62f105du, 5);
+    STEP(G, A7, B7, C7, D7, m7_5, 0xd62f105du, 5);
+    STEP(G, D0, A0, B0, C0, m0_10, 0x02441453u, 9);
+    STEP(G, D1, A1, B1, C1, m1_10, 0x02441453u, 9);
+    STEP(G, D2, A2, B2, C2, m2_10, 0x02441453u, 9);
+    STEP(G, D3, A3, B3, C3, m3_10, 0x02441453u, 9);
+    STEP(G, D4, A4, B4, C4, m4_10, 0x02441453u, 9);
+    STEP(G, D5, A5, B5, C5, m5_10, 0x02441453u, 9);
+    STEP(G, D6, A6, B6, C6, m6_10, 0x02441453u, 9);
+    STEP(G, D7, A7, B7, C7, m7_10, 0x02441453u, 9);
+    STEP(G, C0, D0, A0, B0, m0_15, 0xd8a1e681u, 14);
+    STEP(G, C1, D1, A1, B1, m1_15, 0xd8a1e681u, 14);
+    STEP(G, C2, D2, A2, B2, m2_15, 0xd8a1e681u, 14);
+    STEP(G, C3, D3, A3, B3, m3_15, 0xd8a1e681u, 14);
+    STEP(G, C4, D4, A4, B4, m4_15, 0xd8a1e681u, 14);
+    STEP(G, C5, D5, A5, B5, m5_15, 0xd8a1e681u, 14);
+    STEP(G, C6, D6, A6, B6, m6_15, 0xd8a1e681u, 14);
+    STEP(G, C7, D7, A7, B7, m7_15, 0xd8a1e681u, 14);
+    STEP(G, B0, C0, D0, A0, m0_4, 0xe7d3fbc8u, 20);
+    STEP(G, B1, C1, D1, A1, m1_4, 0xe7d3fbc8u, 20);
+    STEP(G, B2, C2, D2, A2, m2_4, 0xe7d3fbc8u, 20);
+    STEP(G, B3, C3, D3, A3, m3_4, 0xe7d3fbc8u, 20);
+    STEP(G, B4, C4, D4, A4, m4_4, 0xe7d3fbc8u, 20);
+    STEP(G, B5, C5, D5, A5, m5_4, 0xe7d3fbc8u, 20);
+    STEP(G, B6, C6, D6, A6, m6_4, 0xe7d3fbc8u, 20);
+    STEP(G, B7, C7, D7, A7, m7_4, 0xe7d3fbc8u, 20);
+    STEP(G, A0, B0, C0, D0, m0_9, 0x21e1cde6u, 5);
+    STEP(G, A1, B1, C1, D1, m1_9, 0x21e1cde6u, 5);
+    STEP(G, A2, B2, C2, D2, m2_9, 0x21e1cde6u, 5);
+    STEP(G, A3, B3, C3, D3, m3_9, 0x21e1cde6u, 5);
+    STEP(G, A4, B4, C4, D4, m4_9, 0x21e1cde6u, 5);
+    STEP(G, A5, B5, C5, D5, m5_9, 0x21e1cde6u, 5);
+    STEP(G, A6, B6, C6, D6, m6_9, 0x21e1cde6u, 5);
+    STEP(G, A7, B7, C7, D7, m7_9, 0x21e1cde6u, 5);
+    STEP(G, D0, A0, B0, C0, m0_14, 0xc33707d6u, 9);
+    STEP(G, D1, A1, B1, C1, m1_14, 0xc33707d6u, 9);
+    STEP(G, D2, A2, B2, C2, m2_14, 0xc33707d6u, 9);
+    STEP(G, D3, A3, B3, C3, m3_14, 0xc33707d6u, 9);
+    STEP(G, D4, A4, B4, C4, m4_14, 0xc33707d6u, 9);
+    STEP(G, D5, A5, B5, C5, m5_14, 0xc33707d6u, 9);
+    STEP(G, D6, A6, B6, C6, m6_14, 0xc33707d6u, 9);
+    STEP(G, D7, A7, B7, C7, m7_14, 0xc33707d6u, 9);
+    STEP(G, C0, D0, A0, B0, m0_3, 0xf4d50d87u, 14);
+    STEP(G, C1, D1, A1, B1, m1_3, 0xf4d50d87u, 14);
+    STEP(G, C2, D2, A2, B2, m2_3, 0xf4d50d87u, 14);
+    STEP(G, C3, D3, A3, B3, m3_3, 0xf4d50d87u, 14);
+    STEP(G, C4, D4, A4, B4, m4_3, 0xf4d50d87u, 14);
+    STEP(G, C5, D5, A5, B5, m5_3, 0xf4d50d87u, 14);
+    STEP(G, C6, D6, A6, B6, m6_3, 0xf4d50d87u, 14);
+    STEP(G, C7, D7, A7, B7, m7_3, 0xf4d50d87u, 14);
+    STEP(G, B0, C0, D0, A0, m0_8, 0x455a14edu, 20);
+    STEP(G, B1, C1, D1, A1, m1_8, 0x455a14edu, 20);
+    STEP(G, B2, C2, D2, A2, m2_8, 0x455a14edu, 20);
+    STEP(G, B3, C3, D3, A3, m3_8, 0x455a14edu, 20);
+    STEP(G, B4, C4, D4, A4, m4_8, 0x455a14edu, 20);
+    STEP(G, B5, C5, D5, A5, m5_8, 0x455a14edu, 20);
+    STEP(G, B6, C6, D6, A6, m6_8, 0x455a14edu, 20);
+    STEP(G, B7, C7, D7, A7, m7_8, 0x455a14edu, 20);
+    STEP(G, A0, B0, C0, D0, m0_13, 0xa9e3e905u, 5);
+    STEP(G, A1, B1, C1, D1, m1_13, 0xa9e3e905u, 5);
+    STEP(G, A2, B2, C2, D2, m2_13, 0xa9e3e905u, 5);
+    STEP(G, A3, B3, C3, D3, m3_13, 0xa9e3e905u, 5);
+    STEP(G, A4, B4, C4, D4, m4_13, 0xa9e3e905u, 5);
+    STEP(G, A5, B5, C5, D5, m5_13, 0xa9e3e905u, 5);
+    STEP(G, A6, B6, C6, D6, m6_13, 0xa9e3e905u, 5);
+    STEP(G, A7, B7, C7, D7, m7_13, 0xa9e3e905u, 5);
+    STEP(G, D0, A0, B0, C0, m0_2, 0xfcefa3f8u, 9);
+    STEP(G, D1, A1, B1, C1, m1_2, 0xfcefa3f8u, 9);
+    STEP(G, D2, A2, B2, C2, m2_2, 0xfcefa3f8u, 9);
+    STEP(G, D3, A3, B3, C3, m3_2, 0xfcefa3f8u, 9);
+    STEP(G, D4, A4, B4, C4, m4_2, 0xfcefa3f8u, 9);
+    STEP(G, D5, A5, B5, C5, m5_2, 0xfcefa3f8u, 9);
+    STEP(G, D6, A6, B6, C6, m6_2, 0xfcefa3f8u, 9);
+    STEP(G, D7, A7, B7, C7, m7_2, 0xfcefa3f8u, 9);
+    STEP(G, C0, D0, A0, B0, m0_7, 0x676f02d9u, 14);
+    STEP(G, C1, D1, A1, B1, m1_7, 0x676f02d9u, 14);
+    STEP(G, C2, D2, A2, B2, m2_7, 0x676f02d9u, 14);
+    STEP(G, C3, D3, A3, B3, m3_7, 0x676f02d9u, 14);
+    STEP(G, C4, D4, A4, B4, m4_7, 0x676f02d9u, 14);
+    STEP(G, C5, D5, A5, B5, m5_7, 0x676f02d9u, 14);
+    STEP(G, C6, D6, A6, B6, m6_7, 0x676f02d9u, 14);
+    STEP(G, C7, D7, A7, B7, m7_7, 0x676f02d9u, 14);
+    STEP(G, B0, C0, D0, A0, m0_12, 0x8d2a4c8au, 20);
+    STEP(G, B1, C1, D1, A1, m1_12, 0x8d2a4c8au, 20);
+    STEP(G, B2, C2, D2, A2, m2_12, 0x8d2a4c8au, 20);
+    STEP(G, B3, C3, D3, A3, m3_12, 0x8d2a4c8au, 20);
+    STEP(G, B4, C4, D4, A4, m4_12, 0x8d2a4c8au, 20);
+    STEP(G, B5, C5, D5, A5, m5_12, 0x8d2a4c8au, 20);
+    STEP(G, B6, C6, D6, A6, m6_12, 0x8d2a4c8au, 20);
+    STEP(G, B7, C7, D7, A7, m7_12, 0x8d2a4c8au, 20);
+    STEP(H, A0, B0, C0, D0, m0_5, 0xfffa3942u, 4);
+    STEP(H, A1, B1, C1, D1, m1_5, 0xfffa3942u, 4);
+    STEP(H, A2, B2, C2, D2, m2_5, 0xfffa3942u, 4);
+    STEP(H, A3, B3, C3, D3, m3_5, 0xfffa3942u, 4);
+    STEP(H, A4, B4, C4, D4, m4_5, 0xfffa3942u, 4);
+    STEP(H, A5, B5, C5, D5, m5_5, 0xfffa3942u, 4);
+    STEP(H, A6, B6, C6, D6, m6_5, 0xfffa3942u, 4);
+    STEP(H, A7, B7, C7, D7, m7_5, 0xfffa3942u, 4);
+    STEP(H, D0, A0, B0, C0, m0_8, 0x8771f681u, 11);
+    STEP(H, D1, A1, B1, C1, m1_8, 0x8771f681u, 11);
+    STEP(H, D2, A2, B2, C2, m2_8, 0x8771f681u, 11);
+    STEP(H, D3, A3, B3, C3, m3_8, 0x8771f681u, 11);
+    STEP(H, D4, A4, B4, C4, m4_8, 0x8771f681u, 11);
+    STEP(H, D5, A5, B5, C5, m5_8, 0x8771f681u, 11);
+    STEP(H, D6, A6, B6, C6, m6_8, 0x8771f681u, 11);
+    STEP(H, D7, A7, B7, C7, m7_8, 0x8771f681u, 11);
+    STEP(H, C0, D0, A0, B0, m0_11, 0x6d9d6122u, 16);
+    STEP(H, C1, D1, A1, B1, m1_11, 0x6d9d6122u, 16);
+    STEP(H, C2, D2, A2, B2, m2_11, 0x6d9d6122u, 16);
+    STEP(H, C3, D3, A3, B3, m3_11, 0x6d9d6122u, 16);
+    STEP(H, C4, D4, A4, B4, m4_11, 0x6d9d6122u, 16);
+    STEP(H, C5, D5, A5, B5, m5_11, 0x6d9d6122u, 16);
+    STEP(H, C6, D6, A6, B6, m6_11, 0x6d9d6122u, 16);
+    STEP(H, C7, D7, A7, B7, m7_11, 0x6d9d6122u, 16);
+    STEP(H, B0, C0, D0, A0, m0_14, 0xfde5380cu, 23);
+    STEP(H, B1, C1, D1, A1, m1_14, 0xfde5380cu, 23);
+    STEP(H, B2, C2, D2, A2, m2_14, 0xfde5380cu, 23);
+    STEP(H, B3, C3, D3, A3, m3_14, 0xfde5380cu, 23);
+    STEP(H, B4, C4, D4, A4, m4_14, 0xfde5380cu, 23);
+    STEP(H, B5, C5, D5, A5, m5_14, 0xfde5380cu, 23);
+    STEP(H, B6, C6, D6, A6, m6_14, 0xfde5380cu, 23);
+    STEP(H, B7, C7, D7, A7, m7_14, 0xfde5380cu, 23);
+    STEP(H, A0, B0, C0, D0, m0_1, 0xa4beea44u, 4);
+    STEP(H, A1, B1, C1, D1, m1_1, 0xa4beea44u, 4);
+    STEP(H, A2, B2, C2, D2, m2_1, 0xa4beea44u, 4);
+    STEP(H, A3, B3, C3, D3, m3_1, 0xa4beea44u, 4);
+    STEP(H, A4, B4, C4, D4, m4_1, 0xa4beea44u, 4);
+    STEP(H, A5, B5, C5, D5, m5_1, 0xa4beea44u, 4);
+    STEP(H, A6, B6, C6, D6, m6_1, 0xa4beea44u, 4);
+    STEP(H, A7, B7, C7, D7, m7_1, 0xa4beea44u, 4);
+    STEP(H, D0, A0, B0, C0, m0_4, 0x4bdecfa9u, 11);
+    STEP(H, D1, A1, B1, C1, m1_4, 0x4bdecfa9u, 11);
+    STEP(H, D2, A2, B2, C2, m2_4, 0x4bdecfa9u, 11);
+    STEP(H, D3, A3, B3, C3, m3_4, 0x4bdecfa9u, 11);
+    STEP(H, D4, A4, B4, C4, m4_4, 0x4bdecfa9u, 11);
+    STEP(H, D5, A5, B5, C5, m5_4, 0x4bdecfa9u, 11);
+    STEP(H, D6, A6, B6, C6, m6_4, 0x4bdecfa9u, 11);
+    STEP(H, D7, A7, B7, C7, m7_4, 0x4bdecfa9u, 11);
+    STEP(H, C0, D0, A0, B0, m0_7, 0xf6bb4b60u, 16);
+    STEP(H, C1, D1, A1, B1, m1_7, 0xf6bb4b60u, 16);
+    STEP(H, C2, D2, A2, B2, m2_7, 0xf6bb4b60u, 16);
+    STEP(H, C3, D3, A3, B3, m3_7, 0xf6bb4b60u, 16);
+    STEP(H, C4, D4, A4, B4, m4_7, 0xf6bb4b60u, 16);
+    STEP(H, C5, D5, A5, B5, m5_7, 0xf6bb4b60u, 16);
+    STEP(H, C6, D6, A6, B6, m6_7, 0xf6bb4b60u, 16);
+    STEP(H, C7, D7, A7, B7, m7_7, 0xf6bb4b60u, 16);
+    STEP(H, B0, C0, D0, A0, m0_10, 0xbebfbc70u, 23);
+    STEP(H, B1, C1, D1, A1, m1_10, 0xbebfbc70u, 23);
+    STEP(H, B2, C2, D2, A2, m2_10, 0xbebfbc70u, 23);
+    STEP(H, B3, C3, D3, A3, m3_10, 0xbebfbc70u, 23);
+    STEP(H, B4, C4, D4, A4, m4_10, 0xbebfbc70u, 23);
+    STEP(H, B5, C5, D5, A5, m5_10, 0xbebfbc70u, 23);
+    STEP(H, B6, C6, D6, A6, m6_10, 0xbebfbc70u, 23);
+    STEP(H, B7, C7, D7, A7, m7_10, 0xbebfbc70u, 23);
+    STEP(H, A0, B0, C0, D0, m0_13, 0x289b7ec6u, 4);
+    STEP(H, A1, B1, C1, D1, m1_13, 0x289b7ec6u, 4);
+    STEP(H, A2, B2, C2, D2, m2_13, 0x289b7ec6u, 4);
+    STEP(H, A3, B3, C3, D3, m3_13, 0x289b7ec6u, 4);
+    STEP(H, A4, B4, C4, D4, m4_13, 0x289b7ec6u, 4);
+    STEP(H, A5, B5, C5, D5, m5_13, 0x289b7ec6u, 4);
+    STEP(H, A6, B6, C6, D6, m6_13, 0x289b7ec6u, 4);
+    STEP(H, A7, B7, C7, D7, m7_13, 0x289b7ec6u, 4);
+    STEP(H, D0, A0, B0, C0, m0_0, 0xeaa127fau, 11);
+    STEP(H, D1, A1, B1, C1, m1_0, 0xeaa127fau, 11);
+    STEP(H, D2, A2, B2, C2, m2_0, 0xeaa127fau, 11);
+    STEP(H, D3, A3, B3, C3, m3_0, 0xeaa127fau, 11);
+    STEP(H, D4, A4, B4, C4, m4_0, 0xeaa127fau, 11);
+    STEP(H, D5, A5, B5, C5, m5_0, 0xeaa127fau, 11);
+    STEP(H, D6, A6, B6, C6, m6_0, 0xeaa127fau, 11);
+    STEP(H, D7, A7, B7, C7, m7_0, 0xeaa127fau, 11);
+    STEP(H, C0, D0, A0, B0, m0_3, 0xd4ef3085u, 16);
+    STEP(H, C1, D1, A1, B1, m1_3, 0xd4ef3085u, 16);
+    STEP(H, C2, D2, A2, B2, m2_3, 0xd4ef3085u, 16);
+    STEP(H, C3, D3, A3, B3, m3_3, 0xd4ef3085u, 16);
+    STEP(H, C4, D4, A4, B4, m4_3, 0xd4ef3085u, 16);
+    STEP(H, C5, D5, A5, B5, m5_3, 0xd4ef3085u, 16);
+    STEP(H, C6, D6, A6, B6, m6_3, 0xd4ef3085u, 16);
+    STEP(H, C7, D7, A7, B7, m7_3, 0xd4ef3085u, 16);
+    STEP(H, B0, C0, D0, A0, m0_6, 0x04881d05u, 23);
+    STEP(H, B1, C1, D1, A1, m1_6, 0x04881d05u, 23);
+    STEP(H, B2, C2, D2, A2, m2_6, 0x04881d05u, 23);
+    STEP(H, B3, C3, D3, A3, m3_6, 0x04881d05u, 23);
+    STEP(H, B4, C4, D4, A4, m4_6, 0x04881d05u, 23);
+    STEP(H, B5, C5, D5, A5, m5_6, 0x04881d05u, 23);
+    STEP(H, B6, C6, D6, A6, m6_6, 0x04881d05u, 23);
+    STEP(H, B7, C7, D7, A7, m7_6, 0x04881d05u, 23);
+    STEP(H, A0, B0, C0, D0, m0_9, 0xd9d4d039u, 4);
+    STEP(H, A1, B1, C1, D1, m1_9, 0xd9d4d039u, 4);
+    STEP(H, A2, B2, C2, D2, m2_9, 0xd9d4d039u, 4);
+    STEP(H, A3, B3, C3, D3, m3_9, 0xd9d4d039u, 4);
+    STEP(H, A4, B4, C4, D4, m4_9, 0xd9d4d039u, 4);
+    STEP(H, A5, B5, C5, D5, m5_9, 0xd9d4d039u, 4);
+    STEP(H, A6, B6, C6, D6, m6_9, 0xd9d4d039u, 4);
+    STEP(H, A7, B7, C7, D7, m7_9, 0xd9d4d039u, 4);
+    STEP(H, D0, A0, B0, C0, m0_12, 0xe6db99e5u, 11);
+    STEP(H, D1, A1, B1, C1, m1_12, 0xe6db99e5u, 11);
+    STEP(H, D2, A2, B2, C2, m2_12, 0xe6db99e5u, 11);
+    STEP(H, D3, A3, B3, C3, m3_12, 0xe6db99e5u, 11);
+    STEP(H, D4, A4, B4, C4, m4_12, 0xe6db99e5u, 11);
+    STEP(H, D5, A5, B5, C5, m5_12, 0xe6db99e5u, 11);
+    STEP(H, D6, A6, B6, C6, m6_12, 0xe6db99e5u, 11);
+    STEP(H, D7, A7, B7, C7, m7_12, 0xe6db99e5u, 11);
+    STEP(H, C0, D0, A0, B0, m0_15, 0x1fa27cf8u, 16);
+    STEP(H, C1, D1, A1, B1, m1_15, 0x1fa27cf8u, 16);
+    STEP(H, C2, D2, A2, B2, m2_15, 0x1fa27cf8u, 16);
+    STEP(H, C3, D3, A3, B3, m3_15, 0x1fa27cf8u, 16);
+    STEP(H, C4, D4, A4, B4, m4_15, 0x1fa27cf8u, 16);
+    STEP(H, C5, D5, A5, B5, m5_15, 0x1fa27cf8u, 16);
+    STEP(H, C6, D6, A6, B6, m6_15, 0x1fa27cf8u, 16);
+    STEP(H, C7, D7, A7, B7, m7_15, 0x1fa27cf8u, 16);
+    STEP(H, B0, C0, D0, A0, m0_2, 0xc4ac5665u, 23);
+    STEP(H, B1, C1, D1, A1, m1_2, 0xc4ac5665u, 23);
+    STEP(H, B2, C2, D2, A2, m2_2, 0xc4ac5665u, 23);
+    STEP(H, B3, C3, D3, A3, m3_2, 0xc4ac5665u, 23);
+    STEP(H, B4, C4, D4, A4, m4_2, 0xc4ac5665u, 23);
+    STEP(H, B5, C5, D5, A5, m5_2, 0xc4ac5665u, 23);
+    STEP(H, B6, C6, D6, A6, m6_2, 0xc4ac5665u, 23);
+    STEP(H, B7, C7, D7, A7, m7_2, 0xc4ac5665u, 23);
+    STEP(I, A0, B0, C0, D0, m0_0, 0xf4292244u, 6);
+    STEP(I, A1, B1, C1, D1, m1_0, 0xf4292244u, 6);
+    STEP(I, A2, B2, C2, D2, m2_0, 0xf4292244u, 6);
+    STEP(I, A3, B3, C3, D3, m3_0, 0xf4292244u, 6);
+    STEP(I, A4, B4, C4, D4, m4_0, 0xf4292244u, 6);
+    STEP(I, A5, B5, C5, D5, m5_0, 0xf4292244u, 6);
+    STEP(I, A6, B6, C6, D6, m6_0, 0xf4292244u, 6);
+    STEP(I, A7, B7, C7, D7, m7_0, 0xf4292244u, 6);
+    STEP(I, D0, A0, B0, C0, m0_7, 0x432aff97u, 10);
+    STEP(I, D1, A1, B1, C1, m1_7, 0x432aff97u, 10);
+    STEP(I, D2, A2, B2, C2, m2_7, 0x432aff97u, 10);
+    STEP(I, D3, A3, B3, C3, m3_7, 0x432aff97u, 10);
+    STEP(I, D4, A4, B4, C4, m4_7, 0x432aff97u, 10);
+    STEP(I, D5, A5, B5, C5, m5_7, 0x432aff97u, 10);
+    STEP(I, D6, A6, B6, C6, m6_7, 0x432aff97u, 10);
+    STEP(I, D7, A7, B7, C7, m7_7, 0x432aff97u, 10);
+    STEP(I, C0, D0, A0, B0, m0_14, 0xab9423a7u, 15);
+    STEP(I, C1, D1, A1, B1, m1_14, 0xab9423a7u, 15);
+    STEP(I, C2, D2, A2, B2, m2_14, 0xab9423a7u, 15);
+    STEP(I, C3, D3, A3, B3, m3_14, 0xab9423a7u, 15);
+    STEP(I, C4, D4, A4, B4, m4_14, 0xab9423a7u, 15);
+    STEP(I, C5, D5, A5, B5, m5_14, 0xab9423a7u, 15);
+    STEP(I, C6, D6, A6, B6, m6_14, 0xab9423a7u, 15);
+    STEP(I, C7, D7, A7, B7, m7_14, 0xab9423a7u, 15);
+    STEP(I, B0, C0, D0, A0, m0_5, 0xfc93a039u, 21);
+    STEP(I, B1, C1, D1, A1, m1_5, 0xfc93a039u, 21);
+    STEP(I, B2, C2, D2, A2, m2_5, 0xfc93a039u, 21);
+    STEP(I, B3, C3, D3, A3, m3_5, 0xfc93a039u, 21);
+    STEP(I, B4, C4, D4, A4, m4_5, 0xfc93a039u, 21);
+    STEP(I, B5, C5, D5, A5, m5_5, 0xfc93a039u, 21);
+    STEP(I, B6, C6, D6, A6, m6_5, 0xfc93a039u, 21);
+    STEP(I, B7, C7, D7, A7, m7_5, 0xfc93a039u, 21);
+    STEP(I, A0, B0, C0, D0, m0_12, 0x655b59c3u, 6);
+    STEP(I, A1, B1, C1, D1, m1_12, 0x655b59c3u, 6);
+    STEP(I, A2, B2, C2, D2, m2_12, 0x655b59c3u, 6);
+    STEP(I, A3, B3, C3, D3, m3_12, 0x655b59c3u, 6);
+    STEP(I, A4, B4, C4, D4, m4_12, 0x655b59c3u, 6);
+    STEP(I, A5, B5, C5, D5, m5_12, 0x655b59c3u, 6);
+    STEP(I, A6, B6, C6, D6, m6_12, 0x655b59c3u, 6);
+    STEP(I, A7, B7, C7, D7, m7_12, 0x655b59c3u, 6);
+    STEP(I, D0, A0, B0, C0, m0_3, 0x8f0ccc92u, 10);
+    STEP(I, D1, A1, B1, C1, m1_3, 0x8f0ccc92u, 10);
+    STEP(I, D2, A2, B2, C2, m2_3, 0x8f0ccc92u, 10);
+    STEP(I, D3, A3, B3, C3, m3_3, 0x8f0ccc92u, 10);
+    STEP(I, D4, A4, B4, C4, m4_3, 0x8f0ccc92u, 10);
+    STEP(I, D5, A5, B5, C5, m5_3, 0x8f0ccc92u, 10);
+    STEP(I, D6, A6, B6, C6, m6_3, 0x8f0ccc92u, 10);
+    STEP(I, D7, A7, B7, C7, m7_3, 0x8f0ccc92u, 10);
+    STEP(I, C0, D0, A0, B0, m0_10, 0xffeff47du, 15);
+    STEP(I, C1, D1, A1, B1, m1_10, 0xffeff47du, 15);
+    STEP(I, C2, D2, A2, B2, m2_10, 0xffeff47du, 15);
+    STEP(I, C3, D3, A3, B3, m3_10, 0xffeff47du, 15);
+    STEP(I, C4, D4, A4, B4, m4_10, 0xffeff47du, 15);
+    STEP(I, C5, D5, A5, B5, m5_10, 0xffeff47du, 15);
+    STEP(I, C6, D6, A6, B6, m6_10, 0xffeff47du, 15);
+    STEP(I, C7, D7, A7, B7, m7_10, 0xffeff47du, 15);
+    STEP(I, B0, C0, D0, A0, m0_1, 0x85845dd1u, 21);
+    STEP(I, B1, C1, D1, A1, m1_1, 0x85845dd1u, 21);
+    STEP(I, B2, C2, D2, A2, m2_1, 0x85845dd1u, 21);
+    STEP(I, B3, C3, D3, A3, m3_1, 0x85845dd1u, 21);
+    STEP(I, B4, C4, D4, A4, m4_1, 0x85845dd1u, 21);
+    STEP(I, B5, C5, D5, A5, m5_1, 0x85845dd1u, 21);
+    STEP(I, B6, C6, D6, A6, m6_1, 0x85845dd1u, 21);
+    STEP(I, B7, C7, D7, A7, m7_1, 0x85845dd1u, 21);
+    STEP(I, A0, B0, C0, D0, m0_8, 0x6fa87e4fu, 6);
+    STEP(I, A1, B1, C1, D1, m1_8, 0x6fa87e4fu, 6);
+    STEP(I, A2, B2, C2, D2, m2_8, 0x6fa87e4fu, 6);
+    STEP(I, A3, B3, C3, D3, m3_8, 0x6fa87e4fu, 6);
+    STEP(I, A4, B4, C4, D4, m4_8, 0x6fa87e4fu, 6);
+    STEP(I, A5, B5, C5, D5, m5_8, 0x6fa87e4fu, 6);
+    STEP(I, A6, B6, C6, D6, m6_8, 0x6fa87e4fu, 6);
+    STEP(I, A7, B7, C7, D7, m7_8, 0x6fa87e4fu, 6);
+    STEP(I, D0, A0, B0, C0, m0_15, 0xfe2ce6e0u, 10);
+    STEP(I, D1, A1, B1, C1, m1_15, 0xfe2ce6e0u, 10);
+    STEP(I, D2, A2, B2, C2, m2_15, 0xfe2ce6e0u, 10);
+    STEP(I, D3, A3, B3, C3, m3_15, 0xfe2ce6e0u, 10);
+    STEP(I, D4, A4, B4, C4, m4_15, 0xfe2ce6e0u, 10);
+    STEP(I, D5, A5, B5, C5, m5_15, 0xfe2ce6e0u, 10);
+    STEP(I, D6, A6, B6, C6, m6_15, 0xfe2ce6e0u, 10);
+    STEP(I, D7, A7, B7, C7, m7_15, 0xfe2ce6e0u, 10);
+    STEP(I, C0, D0, A0, B0, m0_6, 0xa3014314u, 15);
+    STEP(I, C1, D1, A1, B1, m1_6, 0xa3014314u, 15);
+    STEP(I, C2, D2, A2, B2, m2_6, 0xa3014314u, 15);
+    STEP(I, C3, D3, A3, B3, m3_6, 0xa3014314u, 15);
+    STEP(I, C4, D4, A4, B4, m4_6, 0xa3014314u, 15);
+    STEP(I, C5, D5, A5, B5, m5_6, 0xa3014314u, 15);
+    STEP(I, C6, D6, A6, B6, m6_6, 0xa3014314u, 15);
+    STEP(I, C7, D7, A7, B7, m7_6, 0xa3014314u, 15);
+    STEP(I, B0, C0, D0, A0, m0_13, 0x4e0811a1u, 21);
+    STEP(I, B1, C1, D1, A1, m1_13, 0x4e0811a1u, 21);
+    STEP(I, B2, C2, D2, A2, m2_13, 0x4e0811a1u, 21);
+    STEP(I, B3, C3, D3, A3, m3_13, 0x4e0811a1u, 21);
+    STEP(I, B4, C4, D4, A4, m4_13, 0x4e0811a1u, 21);
+    STEP(I, B5, C5, D5, A5, m5_13, 0x4e0811a1u, 21);
+    STEP(I, B6, C6, D6, A6, m6_13, 0x4e0811a1u, 21);
+    STEP(I, B7, C7, D7, A7, m7_13, 0x4e0811a1u, 21);
+    STEP(I, A0, B0, C0, D0, m0_4, 0xf7537e82u, 6);
+    STEP(I, A1, B1, C1, D1, m1_4, 0xf7537e82u, 6);
+    STEP(I, A2, B2, C2, D2, m2_4, 0xf7537e82u, 6);
+    STEP(I, A3, B3, C3, D3, m3_4, 0xf7537e82u, 6);
+    STEP(I, A4, B4, C4, D4, m4_4, 0xf7537e82u, 6);
+    STEP(I, A5, B5, C5, D5, m5_4, 0xf7537e82u, 6);
+    STEP(I, A6, B6, C6, D6, m6_4, 0xf7537e82u, 6);
+    STEP(I, A7, B7, C7, D7, m7_4, 0xf7537e82u, 6);
+    STEP(I, D0, A0, B0, C0, m0_11, 0xbd3af235u, 10);
+    STEP(I, D1, A1, B1, C1, m1_11, 0xbd3af235u, 10);
+    STEP(I, D2, A2, B2, C2, m2_11, 0xbd3af235u, 10);
+    STEP(I, D3, A3, B3, C3, m3_11, 0xbd3af235u, 10);
+    STEP(I, D4, A4, B4, C4, m4_11, 0xbd3af235u, 10);
+    STEP(I, D5, A5, B5, C5, m5_11, 0xbd3af235u, 10);
+    STEP(I, D6, A6, B6, C6, m6_11, 0xbd3af235u, 10);
+    STEP(I, D7, A7, B7, C7, m7_11, 0xbd3af235u, 10);
+    STEP(I, C0, D0, A0, B0, m0_2, 0x2ad7d2bbu, 15);
+    STEP(I, C1, D1, A1, B1, m1_2, 0x2ad7d2bbu, 15);
+    STEP(I, C2, D2, A2, B2, m2_2, 0x2ad7d2bbu, 15);
+    STEP(I, C3, D3, A3, B3, m3_2, 0x2ad7d2bbu, 15);
+    STEP(I, C4, D4, A4, B4, m4_2, 0x2ad7d2bbu, 15);
+    STEP(I, C5, D5, A5, B5, m5_2, 0x2ad7d2bbu, 15);
+    STEP(I, C6, D6, A6, B6, m6_2, 0x2ad7d2bbu, 15);
+    STEP(I, C7, D7, A7, B7, m7_2, 0x2ad7d2bbu, 15);
+    STEP(I, B0, C0, D0, A0, m0_9, 0xeb86d391u, 21);
+    STEP(I, B1, C1, D1, A1, m1_9, 0xeb86d391u, 21);
+    STEP(I, B2, C2, D2, A2, m2_9, 0xeb86d391u, 21);
+    STEP(I, B3, C3, D3, A3, m3_9, 0xeb86d391u, 21);
+    STEP(I, B4, C4, D4, A4, m4_9, 0xeb86d391u, 21);
+    STEP(I, B5, C5, D5, A5, m5_9, 0xeb86d391u, 21);
+    STEP(I, B6, C6, D6, A6, m6_9, 0xeb86d391u, 21);
+    STEP(I, B7, C7, D7, A7, m7_9, 0xeb86d391u, 21);
+
+    uint score0 = 0u;
+    if (gid0 < pc.count) {
+        uint a = A0 + 0x67452301u; uint b = B0 + 0xefcdab89u;
+        uint c = C0 + 0x98badcfeu; uint d = D0 + 0x10325476u;
+        uint h0 = h0_0; uint h1 = h1_0; uint l0 = l0_0; uint l1 = l1_0;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score0++;
+        }
+        scores[uint(gid0)] = uint8_t(score0);
+    }
+    uint score1 = 0u;
+    if (gid1 < pc.count) {
+        uint a = A1 + 0x67452301u; uint b = B1 + 0xefcdab89u;
+        uint c = C1 + 0x98badcfeu; uint d = D1 + 0x10325476u;
+        uint h0 = h0_1; uint h1 = h1_1; uint l0 = l0_1; uint l1 = l1_1;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score1++;
+        }
+        scores[uint(gid1)] = uint8_t(score1);
+    }
+    uint score2 = 0u;
+    if (gid2 < pc.count) {
+        uint a = A2 + 0x67452301u; uint b = B2 + 0xefcdab89u;
+        uint c = C2 + 0x98badcfeu; uint d = D2 + 0x10325476u;
+        uint h0 = h0_2; uint h1 = h1_2; uint l0 = l0_2; uint l1 = l1_2;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score2++;
+        }
+        scores[uint(gid2)] = uint8_t(score2);
+    }
+    uint score3 = 0u;
+    if (gid3 < pc.count) {
+        uint a = A3 + 0x67452301u; uint b = B3 + 0xefcdab89u;
+        uint c = C3 + 0x98badcfeu; uint d = D3 + 0x10325476u;
+        uint h0 = h0_3; uint h1 = h1_3; uint l0 = l0_3; uint l1 = l1_3;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score3++;
+        }
+        scores[uint(gid3)] = uint8_t(score3);
+    }
+    uint score4 = 0u;
+    if (gid4 < pc.count) {
+        uint a = A4 + 0x67452301u; uint b = B4 + 0xefcdab89u;
+        uint c = C4 + 0x98badcfeu; uint d = D4 + 0x10325476u;
+        uint h0 = h0_4; uint h1 = h1_4; uint l0 = l0_4; uint l1 = l1_4;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score4++;
+        }
+        scores[uint(gid4)] = uint8_t(score4);
+    }
+    uint score5 = 0u;
+    if (gid5 < pc.count) {
+        uint a = A5 + 0x67452301u; uint b = B5 + 0xefcdab89u;
+        uint c = C5 + 0x98badcfeu; uint d = D5 + 0x10325476u;
+        uint h0 = h0_5; uint h1 = h1_5; uint l0 = l0_5; uint l1 = l1_5;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score5++;
+        }
+        scores[uint(gid5)] = uint8_t(score5);
+    }
+    uint score6 = 0u;
+    if (gid6 < pc.count) {
+        uint a = A6 + 0x67452301u; uint b = B6 + 0xefcdab89u;
+        uint c = C6 + 0x98badcfeu; uint d = D6 + 0x10325476u;
+        uint h0 = h0_6; uint h1 = h1_6; uint l0 = l0_6; uint l1 = l1_6;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score6++;
+        }
+        scores[uint(gid6)] = uint8_t(score6);
+    }
+    uint score7 = 0u;
+    if (gid7 < pc.count) {
+        uint a = A7 + 0x67452301u; uint b = B7 + 0xefcdab89u;
+        uint c = C7 + 0x98badcfeu; uint d = D7 + 0x10325476u;
+        uint h0 = h0_7; uint h1 = h1_7; uint l0 = l0_7; uint l1 = l1_7;
+        for (int i = 0; i < 32; ++i) {
+            uint w = (i < 8) ? a : (i < 16) ? b : (i < 24) ? c : d;
+            uint j = uint(i) & 7u;
+            uint byte = (w >> (8u * (j >> 1))) & 0xFFu;
+            uint dn = ((i & 1) != 0) ? (byte & 0x0Fu) : (byte >> 4);
+            uint cn;
+            if (i < 8) { cn = (h0 >> (28 - 4 * i)) & 0x0Fu; }
+            else if (i < 16) { cn = (h1 >> (28 - 4 * (i - 8))) & 0x0Fu; }
+            else if (i < 24) { cn = (l0 >> (28 - 4 * (i - 16))) & 0x0Fu; }
+            else { cn = (l1 >> (28 - 4 * (i - 24))) & 0x0Fu; }
+            if (cn != dn) break;
+            score7++;
+        }
+        scores[uint(gid7)] = uint8_t(score7);
+    }
+
+    item_max = score0; item_max = max(item_max, score1); item_max = max(item_max, score2); item_max = max(item_max, score3); item_max = max(item_max, score4); item_max = max(item_max, score5); item_max = max(item_max, score6); item_max = max(item_max, score7);
+
+    scratch[lid] = item_max;
+    barrier();
+    for (uint step = 128u; step > 0u; step >>= 1u) {
+        if (lid < step) scratch[lid] = max(scratch[lid], scratch[lid + step]);
+        barrier();
+    }
+    if (lid == 0u) group_max[gl_WorkGroupID.x] = scratch[0];
+}

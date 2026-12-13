@@ -111,5 +111,16 @@ def _register_opencl_backend() -> None:
         _REGISTRY[OpenCLBackend.name] = OpenCLBackend
 
 
+def _register_vulkan_backend() -> None:
+    """若 Vulkan shim 可用，注册 ``vulkan`` 后端。"""
+    try:
+        from .vulkan import VulkanBackend
+    except Exception:  # pragma: no cover - 导入失败时静默跳过
+        return
+    if VulkanBackend.is_available():
+        _REGISTRY[VulkanBackend.name] = VulkanBackend
+
+
 _register_native_backends()
 _register_opencl_backend()
+_register_vulkan_backend()
