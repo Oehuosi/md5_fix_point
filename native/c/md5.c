@@ -434,12 +434,123 @@ static void index_scores_avx2(uint64_t start_hi, uint64_t start_lo, uint64_t see
     }
 }
 
+__attribute__((target("avx512f")))
+static inline __m512i rotl512(__m512i x, int n) {
+    __m512i left = _mm512_sllv_epi32(x, _mm512_set1_epi32(n));
+    __m512i right = _mm512_srlv_epi32(x, _mm512_set1_epi32(32 - n));
+    return _mm512_or_si512(left, right);
+}
+
+__attribute__((target("avx512f")))
+static void index_scores_avx512(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
+                                uint32_t mode, size_t count, uint8_t *out) {
+    uint64_t hi = start_hi;
+    uint64_t lo = start_lo;
+    size_t i = 0;
+    while (i + 16 <= count) {
+        char texts[16][32];
+        uint32_t w[16][8];
+        for (int k = 0; k < 16; k++) {
+            candidate_text(hi, lo, seed, mode, texts[k]);
+            for (int j = 0; j < 8; j++) {
+                w[k][j] = (uint32_t)(uint8_t)texts[k][j * 4]
+                        | ((uint32_t)(uint8_t)texts[k][j * 4 + 1] << 8)
+                        | ((uint32_t)(uint8_t)texts[k][j * 4 + 2] << 16)
+                        | ((uint32_t)(uint8_t)texts[k][j * 4 + 3] << 24);
+            }
+            if (++lo == 0) {
+                ++hi;
+            }
+        }
+
+        __m512i M[16];
+        for (int j = 0; j < 8; j++) {
+            M[j] = _mm512_setr_epi32(
+                (int)w[0][j], (int)w[1][j], (int)w[2][j], (int)w[3][j],
+                (int)w[4][j], (int)w[5][j], (int)w[6][j], (int)w[7][j],
+                (int)w[8][j], (int)w[9][j], (int)w[10][j], (int)w[11][j],
+                (int)w[12][j], (int)w[13][j], (int)w[14][j], (int)w[15][j]);
+        }
+        M[8] = _mm512_set1_epi32(0x00000080);
+        for (int j = 9; j < 14; j++) {
+            M[j] = _mm512_setzero_si512();
+        }
+        M[14] = _mm512_set1_epi32(256);
+        M[15] = _mm512_setzero_si512();
+
+        __m512i A = _mm512_set1_epi32((int)0x67452301u);
+        __m512i B = _mm512_set1_epi32((int)0xefcdab89u);
+        __m512i C = _mm512_set1_epi32((int)0x98badcfeu);
+        __m512i D = _mm512_set1_epi32((int)0x10325476u);
+        __m512i A0 = A, B0 = B, C0 = C, D0 = D;
+
+        for (int step = 0; step < 64; step++) {
+            __m512i f;
+            int g;
+            if (step < 16) {
+                f = _mm512_or_si512(_mm512_and_si512(B, C),
+                                    _mm512_andnot_si512(B, D));
+                g = step;
+            } else if (step < 32) {
+                f = _mm512_or_si512(_mm512_and_si512(D, B),
+                                    _mm512_andnot_si512(D, C));
+                g = (5 * step + 1) & 15;
+            } else if (step < 48) {
+                f = _mm512_xor_si512(_mm512_xor_si512(B, C), D);
+                g = (3 * step + 5) & 15;
+            } else {
+                __m512i notD = _mm512_xor_si512(D, _mm512_set1_epi32(-1));
+                f = _mm512_xor_si512(C, _mm512_or_si512(B, notD));
+                g = (7 * step) & 15;
+            }
+
+            __m512i tmp = _mm512_add_epi32(
+                _mm512_add_epi32(A, f),
+                _mm512_add_epi32(_mm512_set1_epi32((int)T[step]), M[g]));
+            A = D;
+            D = C;
+            C = B;
+            B = _mm512_add_epi32(B, rotl512(tmp, (int)S[step]));
+        }
+
+        A = _mm512_add_epi32(A, A0);
+        B = _mm512_add_epi32(B, B0);
+        C = _mm512_add_epi32(C, C0);
+        D = _mm512_add_epi32(D, D0);
+
+        uint32_t sa[16], sb[16], sc[16], sd[16];
+        _mm512_storeu_si512((void *)sa, A);
+        _mm512_storeu_si512((void *)sb, B);
+        _mm512_storeu_si512((void *)sc, C);
+        _mm512_storeu_si512((void *)sd, D);
+
+        for (int k = 0; k < 16; k++) {
+            uint8_t digest[16];
+            state_to_bytes(sa[k], sb[k], sc[k], sd[k], digest);
+            out[i + (size_t)k] = prefix_score((const uint8_t *)texts[k], 32, digest);
+        }
+        i += 16;
+    }
+    if (i < count) {
+        index_scores_multi(hi, lo, seed, mode, count - i, out + i);
+    }
+}
+
 #endif /* MD5FP_X86 */
 
 int md5fp_has_avx2(void) {
 #if MD5FP_X86
     __builtin_cpu_init();
     return __builtin_cpu_supports("avx2") ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+int md5fp_has_avx512(void) {
+#if MD5FP_X86
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx512f") ? 1 : 0;
 #else
     return 0;
 #endif
@@ -457,6 +568,15 @@ static int impl_choice(void) {
         if (strcmp(env, "avx2") == 0) {
             return md5fp_has_avx2() ? 2 : 1;
         }
+        if (strcmp(env, "avx512") == 0) {
+            if (md5fp_has_avx512()) {
+                return 3;
+            }
+            return md5fp_has_avx2() ? 2 : 1;
+        }
+    }
+    if (md5fp_has_avx512()) {
+        return 3;
     }
     return md5fp_has_avx2() ? 2 : 1;
 }
@@ -473,6 +593,10 @@ void md5fp_index_scores_batch(uint64_t start_hi, uint64_t start_lo, uint64_t see
 
     int impl = impl_choice();
 #if MD5FP_X86
+    if (impl == 3) {
+        index_scores_avx512(start_hi, start_lo, seed, mode, count, out);
+        return;
+    }
     if (impl == 2) {
         index_scores_avx2(start_hi, start_lo, seed, mode, count, out);
         return;

@@ -28,8 +28,9 @@ void md5fp_scores_batch(const uint8_t *data, size_t count, size_t stride, uint8_
 void md5fp_index_scores_batch(uint64_t start_hi, uint64_t start_lo, uint64_t seed,
                               uint32_t mode, size_t count, uint8_t *out);
 
-/* 当前构建与 CPU 是否支持 AVX2。 */
+/* 当前构建与 CPU 是否支持 AVX2 / AVX-512F。 */
 int md5fp_has_avx2(void);
+int md5fp_has_avx512(void);
 
 #ifdef __cplusplus
 }

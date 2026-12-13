@@ -520,6 +520,157 @@ mod avx2 {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+mod avx512 {
+    use super::*;
+    use std::arch::x86_64::*;
+
+    #[inline(always)]
+    unsafe fn rotl512(x: __m512i, n: i32) -> __m512i {
+        let left = _mm512_sllv_epi32(x, _mm512_set1_epi32(n));
+        let right = _mm512_srlv_epi32(x, _mm512_set1_epi32(32 - n));
+        _mm512_or_si512(left, right)
+    }
+
+    #[target_feature(enable = "avx512f")]
+    pub unsafe fn index_scores_avx512(
+        start_hi: u64,
+        start_lo: u64,
+        seed: u64,
+        mode: u32,
+        count: usize,
+        out: &mut [u8],
+    ) {
+        let mut index = ((start_hi as u128) << 64) | start_lo as u128;
+        let mut i = 0;
+        while i + 16 <= count {
+            let mut texts = [[0u8; 32]; 16];
+            let mut w = [[0u32; 8]; 16];
+            for k in 0..16 {
+                let text = candidate_text((index >> 64) as u64, index as u64, seed, mode);
+                texts[k] = text;
+                for j in 0..8 {
+                    w[k][j] = u32::from_le_bytes([
+                        text[j * 4],
+                        text[j * 4 + 1],
+                        text[j * 4 + 2],
+                        text[j * 4 + 3],
+                    ]);
+                }
+                index = index.wrapping_add(1);
+            }
+
+            let mut m = [_mm512_setzero_si512(); 16];
+            for j in 0..8 {
+                m[j] = _mm512_setr_epi32(
+                    w[0][j] as i32,
+                    w[1][j] as i32,
+                    w[2][j] as i32,
+                    w[3][j] as i32,
+                    w[4][j] as i32,
+                    w[5][j] as i32,
+                    w[6][j] as i32,
+                    w[7][j] as i32,
+                    w[8][j] as i32,
+                    w[9][j] as i32,
+                    w[10][j] as i32,
+                    w[11][j] as i32,
+                    w[12][j] as i32,
+                    w[13][j] as i32,
+                    w[14][j] as i32,
+                    w[15][j] as i32,
+                );
+            }
+            m[8] = _mm512_set1_epi32(0x80);
+            for slot in m.iter_mut().skip(9).take(5) {
+                *slot = _mm512_setzero_si512();
+            }
+            m[14] = _mm512_set1_epi32(256);
+            m[15] = _mm512_setzero_si512();
+
+            let mut a = _mm512_set1_epi32(0x67452301u32 as i32);
+            let mut b = _mm512_set1_epi32(0xefcdab89u32 as i32);
+            let mut c = _mm512_set1_epi32(0x98badcfeu32 as i32);
+            let mut d = _mm512_set1_epi32(0x10325476u32 as i32);
+            let a0 = a;
+            let b0 = b;
+            let c0 = c;
+            let d0 = d;
+
+            for step in 0..64 {
+                let (f, g) = if step < 16 {
+                    (
+                        _mm512_or_si512(
+                            _mm512_and_si512(b, c),
+                            _mm512_andnot_si512(b, d),
+                        ),
+                        step,
+                    )
+                } else if step < 32 {
+                    (
+                        _mm512_or_si512(
+                            _mm512_and_si512(d, b),
+                            _mm512_andnot_si512(d, c),
+                        ),
+                        (5 * step + 1) & 15,
+                    )
+                } else if step < 48 {
+                    (
+                        _mm512_xor_si512(_mm512_xor_si512(b, c), d),
+                        (3 * step + 5) & 15,
+                    )
+                } else {
+                    let not_d = _mm512_xor_si512(d, _mm512_set1_epi32(-1));
+                    (
+                        _mm512_xor_si512(c, _mm512_or_si512(b, not_d)),
+                        (7 * step) & 15,
+                    )
+                };
+
+                let tmp = _mm512_add_epi32(
+                    _mm512_add_epi32(a, f),
+                    _mm512_add_epi32(_mm512_set1_epi32(T[step] as i32), m[g]),
+                );
+                a = d;
+                d = c;
+                c = b;
+                b = _mm512_add_epi32(b, rotl512(tmp, S[step] as i32));
+            }
+
+            a = _mm512_add_epi32(a, a0);
+            b = _mm512_add_epi32(b, b0);
+            c = _mm512_add_epi32(c, c0);
+            d = _mm512_add_epi32(d, d0);
+
+            let mut sa = [0u32; 16];
+            let mut sb = [0u32; 16];
+            let mut sc = [0u32; 16];
+            let mut sd = [0u32; 16];
+            _mm512_storeu_si512(sa.as_mut_ptr() as *mut _, a);
+            _mm512_storeu_si512(sb.as_mut_ptr() as *mut _, b);
+            _mm512_storeu_si512(sc.as_mut_ptr() as *mut _, c);
+            _mm512_storeu_si512(sd.as_mut_ptr() as *mut _, d);
+
+            for k in 0..16 {
+                let digest = state_to_bytes(sa[k], sb[k], sc[k], sd[k]);
+                out[i + k] = prefix_score(&texts[k], &digest);
+            }
+            i += 16;
+        }
+
+        if i < count {
+            index_scores_multi(
+                (index >> 64) as u64,
+                index as u64,
+                seed,
+                mode,
+                count - i,
+                &mut out[i..],
+            );
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn md5fp_index_scores_batch(
     start_hi: u64,
@@ -536,19 +687,35 @@ pub unsafe extern "C" fn md5fp_index_scores_batch(
     let impl_name = std::env::var("MD5FP_IMPL").unwrap_or_default();
     let force_scalar = impl_name == "scalar";
     let force_multi = impl_name == "multibuffer";
+    let force_avx2 = impl_name == "avx2";
 
     #[cfg(target_arch = "x86_64")]
     {
-        if !force_scalar && !force_multi && std::is_x86_feature_detected!("avx2") {
-            avx2::index_scores_avx2(
-                start_hi,
-                start_lo,
-                seed,
-                mode,
-                count,
-                &mut out_slice[..],
-            );
-            return;
+        if !force_scalar && !force_multi {
+            let avx512_ok = std::is_x86_feature_detected!("avx512f");
+            let avx2_ok = std::is_x86_feature_detected!("avx2");
+            if !force_avx2 && avx512_ok {
+                avx512::index_scores_avx512(
+                    start_hi,
+                    start_lo,
+                    seed,
+                    mode,
+                    count,
+                    &mut out_slice[..],
+                );
+                return;
+            }
+            if avx2_ok {
+                avx2::index_scores_avx2(
+                    start_hi,
+                    start_lo,
+                    seed,
+                    mode,
+                    count,
+                    &mut out_slice[..],
+                );
+                return;
+            }
         }
     }
 
@@ -564,6 +731,22 @@ pub extern "C" fn md5fp_has_avx2() -> i32 {
     #[cfg(target_arch = "x86_64")]
     {
         return if std::is_x86_feature_detected!("avx2") {
+            1
+        } else {
+            0
+        };
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn md5fp_has_avx512() -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        return if std::is_x86_feature_detected!("avx512f") {
             1
         } else {
             0
