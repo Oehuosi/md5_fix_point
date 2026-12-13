@@ -133,6 +133,10 @@ src/md5fp/
 - `auto` 按 `priority` 降序、名字升序确定性选择；
 - `walk.py` 默认使用内置 hashlib（单文件零依赖）；只有显式 `--backend`
   或 `--backend-module` 时才加载外部实现。
+- 多后端并行分两层：**进程级分片优先**（多个 walk/enumerate 进程各绑一个后端
+  和区间），进程内 `CompositeBackend` 后做（见 `BACKENDS.md §12`）。
+- `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
+  后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。
 
 ## 实验产物管理（三级模型）
 
