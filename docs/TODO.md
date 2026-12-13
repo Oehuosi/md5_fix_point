@@ -38,6 +38,7 @@
 | 项 | 做什么 | 怎么做 | 阶段 |
 |---|---|---|---|
 | 自动权重 | 按各后端实测吞吐分配区间 | 读取 `artifacts/backends.json` 或 `md5fp bench` 结果，归一化为权重 | Phase 3 |
+| 命中即停 | 任一 worker 命中 `target_k` 后终止其他 worker | 给 `pool` 增加 `--stop-on-hit` 并透传给 `walk`；保留已落盘结果与状态 | Phase 3 |
 | 失败重分配 | worker 失败后把剩余区间交给其他 worker | 读取失败 worker 的 `status.next_index`，把 `[next, end)` 追加到其他 worker 队列 | Phase 3 |
 | 动态调度 | 不预设固定区间，按完成速度领任务 | 把区间切成小块（work stealing），协调器维护任务队列 | Phase 4–5 |
 | 跨机器协调 | 多台设备共同跑一个 pool | 共享 plan/status/结果（文件同步或简单网络协议） | Phase 5 |

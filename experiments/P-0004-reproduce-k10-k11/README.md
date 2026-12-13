@@ -1,7 +1,7 @@
 # P-0004 复现 $k=10$ / $k=11$ 并标定吞吐
 
-- **类型**：实验（标定已完成，完整搜索待部署机）
-- **状态**：**吞吐标定已完成**；$k=10$/$k=11$ 完整搜索未运行
+- **类型**：实验（标定完成，完整搜索待执行）
+- **状态**：**吞吐标定已完成**；原生后端接入后已可在开发机执行，完整搜索未运行
 - **对应日志**：`docs/EXPERIMENTS.md` P-0004
 
 ## 目的
@@ -25,19 +25,34 @@
 - 单核与 16 进程（8 物理核）聚合；
 - 用微基准拆分各项开销。
 
-### 阶段二：完整搜索（待做）
+### 阶段二：完整搜索（待做，已可在开发机执行）
 
-在部署机上：
+原生 `native_rust` AVX-512 单核实测约 13 M/s；8 物理核按 8 × 12.5 M/s
+（约 100 M/s）保守估算。期望次数为 $16^k$，中位数约为期望的 0.69 倍：
+
+| 目标 | 期望次数 | 单核期望 | 8 核期望 | 8 核中位数 |
+|---|---:|---:|---:|---:|
+| $k=10$ | $2^{40}$ | 23.4 小时 | 3.1 小时 | 2.1 小时 |
+| $k=11$ | $2^{44}$ | 15.6 天 | 2.0 天 | 1.4 天 |
+| $k=12$ | $2^{48}$ | 249 天 | 32.6 天 | 22.6 天 |
+
+建议先跑 $k=10$ 验证"搜索 → 落盘 → 合并 → 续跑"链路，再跑 $k=11$。
+单机 8 worker 示例（每个 `--worker` 是一个 `md5fp walk` 进程）：
 
 ```bash
 RUN=runs/P-0004-k10-$(date -u +%Y%m%dT%H%M%SZ)
-md5fp enumerate --k 10 --mode counter --run-dir "$RUN"
-
-RUN=runs/P-0004-k11-$(date -u +%Y%m%dT%H%M%SZ)
-md5fp enumerate --k 11 --mode counter --run-dir "$RUN"
+md5fp pool --start 0 --end 1099511627776 --target-k 10 \
+  --worker native_rust --worker native_rust --worker native_rust --worker native_rust \
+  --worker native_rust --worker native_rust --worker native_rust --worker native_rust \
+  --run-dir "$RUN"
 ```
 
-中断后 `--resume --run-dir "$RUN"`。
+中断后 `md5fp pool --resume --run-dir "$RUN"`。
+
+注意：`pool` 目前不会在某个 worker 首次命中后提前终止其他 worker；若要及时
+停止，可先给 `pool` 增加 `--stop-on-hit` 透传（见 `docs/TODO.md`），或改用
+单进程 `walk --stop-on-hit`。固定区间跑完也能得到可复现的完整统计，只是可能
+在命中后继续消耗剩余区间。
 
 ## 阶段一实测结果（2026-12-11）
 
