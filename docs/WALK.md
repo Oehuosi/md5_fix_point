@@ -157,12 +157,14 @@ running ──(到达 end)──────────▶ completed (reason=en
 
 | 后端 | 吞吐 |
 |---|---:|
-| 内置 `python` | 1.70 M trials/s |
-| `native_rust`（AVX-512） | **4.35 M trials/s** |
-| `native_c`（AVX-512） | 4.05 M trials/s |
+| 内置 `python` | 1.91 M trials/s |
+| `native_rust`（AVX-512） | **13.07 M trials/s** |
+| `native_c`（AVX-512） | 11.66 M trials/s |
 
-单进程不启用多线程或多进程，因此对边缘设备的 CPU/内存占用是可控且可预测的。
-`--batch-size 0` 会在后端支持批量时自动启用（当前为原生后端）。
+关闭状态 flush（`--flush-every 0 --flush-seconds 0`）时测得；默认每 10 万次
+尝试写一次状态，吞吐会略低。单进程不启用多线程或多进程，因此对边缘设备的
+CPU/内存占用是可控且可预测的。`--batch-size 0` 会在后端支持批量时自动启用
+（当前为原生后端）；批内 bookkeeping 是整批完成的，不再逐项进入 Python 循环。
 
 ## 10. 与 `enumerate` 的分工
 

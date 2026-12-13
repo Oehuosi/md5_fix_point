@@ -40,7 +40,7 @@ git 提交、参数、时间），这是"可复现"的物证。
 | [P-0002](../experiments/P-0002-real-orbit-sampling/README.md) | 真实轨道抽样观测 | 实验 | 已完成 |
 | [P-0003](../experiments/P-0003-prefix-score-distribution/README.md) | 前缀分数分布检验 | 实验 | 已完成（k≤5） |
 | [P-0004](../experiments/P-0004-reproduce-k10-k11/README.md) | 复现 k=10/k=11 + 吞吐标定 | 实验 | 标定完成，搜索待部署机 |
-| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | 计划中（依赖 Phase 2+） |
+| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | x86 完成，跨架构进行中 |
 
 ---
 
@@ -150,7 +150,21 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 
 ### P-0005 多后端吞吐基准
 
-在 x86/ARM/RISC-V/GPU 上建立"硬件 × 后端"吞吐矩阵，依赖 Phase 2+ 的后端实现。
+在 x86/ARM/RISC-V/GPU 上建立"硬件 × 后端"吞吐矩阵。x86 部分已完成，
+跨架构部分待 ARM/RISC-V/GPU 硬件。
+
+开发机（AMD Ryzen 7 7840H，单核）实测：
+
+| 入口 | 模式 | python | native_c | native_rust |
+|---|---|---:|---:|---:|
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | **12.99 M/s** |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | **13.00 M/s** |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | **13.07 M/s** |
+
+裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 → AVX2 10.65
+→ AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 → AVX2 12.61 →
+AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与裸评分基本同速。
+完整数据与复现命令见 `artifacts/backends.json` 与实验目录。
 
 ---
 

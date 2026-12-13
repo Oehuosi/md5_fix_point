@@ -43,36 +43,36 @@
       "batch_mhps": 3.157
     }
   ],
-  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层目前逐项调用后端，批量化在 Phase 3。",
+  "notes": "原生标量单调用受 FFI 与朴素实现影响，低于 hashlib(OpenSSL)；批量 ABI 下 native_rust 略高于 hashlib。搜索层已批量化并把 index_scores 下沉到原生。",
   "search": {
     "enumerate_splitmix": {
-      "trials": 10000000,
+      "trials": 100000000,
       "mode": "splitmix",
       "mhps": {
         "python": 0.88,
-        "native_c": 6.8,
-        "native_rust": 7.3
+        "native_c": 11.59,
+        "native_rust": 13.0
       }
     },
     "enumerate_counter": {
-      "trials": 10000000,
+      "trials": 100000000,
       "mode": "counter",
       "mhps": {
         "python": 1.95,
-        "native_c": 6.76,
-        "native_rust": 7.21
+        "native_c": 11.56,
+        "native_rust": 12.99
       }
     },
     "walk_counter": {
-      "trials": 10000000,
+      "trials": 100000000,
       "mode": "counter",
       "mhps": {
-        "python": 1.7,
-        "native_c": 4.05,
-        "native_rust": 4.35
+        "python": 1.91,
+        "native_c": 11.66,
+        "native_rust": 13.07
       }
     },
-    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；裸 index_scores 最高 13.58 M/s（Rust AVX-512）。完整搜索仍受 Python 逐项 bookkeeping 限制，约 7 M/s 上限。优先级：native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
+    "notes": "AVX-512 已接入（C/C++/Rust，16 路）；裸 index_scores 最高 13.58 M/s（Rust AVX-512）。批处理路径已改为整批 bookkeeping（C 层 max/index，仅在命中时扫描逐项），完整搜索与裸评分基本同速（native_rust 约 13 M/s，python counter 约 1.9 M/s）。walk 数字关闭了状态 flush 以测纯吞吐。优先级：native_rust(30) > native_c(20) > native_cpp(15) > python(0)。"
   },
   "index_scores_impls": {
     "unit": "M/s, splitmix, direct index_scores, 10,000,000 trials",
