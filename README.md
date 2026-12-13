@@ -134,16 +134,18 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 
 搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）、
 C/C++/Rust 标量后端、x86 AVX2 / AVX-512 索引评分，以及开发机 AMD Radeon
-780M 的 OpenCL（Rusticl）后端；Vulkan compute 排在其后。后续按同一接口接入
+780M 的 OpenCL（Rusticl）与 Vulkan（RADV）后端。后续按同一接口接入
 ARM NEON/SVE、RISC-V RVV 与 NVIDIA CUDA、AMD HIP/ROCm、Intel oneAPI。
 `md5fp bench` 提供 P-0005 的正确性对拍与吞吐基准。详见
 **[docs/BACKENDS.md](docs/BACKENDS.md)**。
 
 ```bash
-python native/build.py                          # 可选：构建 C/C++/Rust 原生后端
+python native/build.py                          # 可选：构建 C/C++/Rust/Vulkan 原生后端
+# Vulkan 构建依赖：sudo apt install -y libvulkan-dev glslang-tools spirv-tools
 md5fp backends                                  # 查看可用后端与能力
 md5fp bench --backend all --trials 1000000      # 正确性 + 吞吐基准
-md5fp bench --backend opencl --index-trials 500000000   # GPU 热路径
+md5fp bench --backend opencl --index-trials 500000000   # GPU 热路径（OpenCL）
+md5fp bench --backend vulkan --index-trials 500000000   # GPU 热路径（Vulkan）
 md5fp pool --start 0 --end 100000000 --target-k 8 \
            --worker opencl:90 --worker native_rust:1 --stop-on-hit \
            --run-dir runs/pool-demo                        # 进程级多后端分片
@@ -159,6 +161,11 @@ OpenCL 后端用 ctypes 加载系统 `libOpenCL`，内核完成候选生成、MD
 并用 `index_scores_compact` 在 GPU 端归约批内最大值。Radeon 780M 上完整
 `walk` 约 **3.0 G/s**、`enumerate` 约 **2.6–2.9 G/s**，相对 8 核 CPU
 聚合约 30×；满载时 GPU busy 约 76–84%，`sclk` 2.7 GHz。
+
+Vulkan 后端由 GLSL 内核（glslangValidator + spirv-opt）和 C shim 组成，
+通过 ctypes 暴露同样的 `index_scores_compact` 接口。同一台 Radeon 780M 上
+完整 `walk` 约 **2.15 G/s**、`enumerate` 约 **1.9–2.0 G/s**，当前约为
+OpenCL 的 70%；流水线优化与同条件对比见 `docs/TODO.md`。
 
 未完成的设计与后续工作记录在 **[docs/TODO.md](docs/TODO.md)**。
 

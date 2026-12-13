@@ -185,7 +185,9 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 - `--backend auto` 默认选择优先级最高的可用后端；
 - `opencl`：ctypes 加载系统 `libOpenCL`，内核在设备上完成
   counter/splitmix → MD5 → 前缀比较；`digest_hex` 仍委托 hashlib，
-  通用摘要接口不经过 GPU。
+  通用摘要接口不经过 GPU；
+- `vulkan`：ctypes 加载 `native/build/libmd5fp_vulkan.so`，C shim 管理
+  Vulkan 实例/设备/管线，GLSL（经 SPIR-V）内核完成同样的融合评分。
 
 ## 7. 后端矩阵与现状
 
@@ -200,7 +202,7 @@ MD5 + 前缀比较，避免来回传 hex 字符串。
 | GPU | **AMD HIP / ROCm** | 计划 |
 | GPU | **Intel oneAPI / SYCL** | 计划 |
 | GPU | OpenCL（AMD / Intel 核显 / ARM Mali） | **已实现**（Rusticl / Radeon 780M） |
-| GPU | Vulkan compute（跨厂商兜底） | OpenCL 之后实现 |
+| GPU | Vulkan compute（跨厂商兜底） | **已实现**（RADV / Radeon 780M） |
 | NPU / DSA | Intel NPU（OpenVINO） | 后期 |
 | NPU / DSA | AMD XDNA（Ryzen AI） | 后期 |
 | NPU / DSA | Qualcomm Hexagon | 后期 |
@@ -236,11 +238,11 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 搜索路径实测：
 
-| 入口 | 模式 | python | native_rust | native_c | opencl (780M) |
-|---|---|---:|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **2648 M/s** |
-| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **2927 M/s** |
-| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **3025 M/s** |
+| 入口 | 模式 | python | native_rust | native_c | opencl (780M) | vulkan (780M) |
+|---|---|---:|---:|---:|---:|---:|
+| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **2648 M/s** | 1918 M/s |
+| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **2927 M/s** | 2014 M/s |
+| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **3025 M/s** | 2145 M/s |
 
 结论：
 
@@ -248,12 +250,12 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
   `index_scores`（13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
 - OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **2.6–3.0 G/s**，
   相对 8 核 CPU 聚合约 30×；
-- 优先级按实测调整：`opencl`(40) > `native_rust`(30) > `native_c`(20) >
-  `native_cpp`(15) > `python`(0)；
+- 优先级按实测调整：`opencl`(40) > `vulkan`(39) > `native_rust`(30) >
+  `native_c`(20) > `native_cpp`(15) > `python`(0)；
 - Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
   均略快于 C；
-- 下一步：Vulkan compute（用户要求，排在 OpenCL 之后）；ARM NEON/SVE、
-  RISC-V RVV 等硬件就绪后再做。
+- 下一步：把 OpenCL / Vulkan 的批间流水线做深（双缓冲/多批预取），并测试
+  CPU+GPU 并行；ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
 
 ### 7.2 OpenCL 后端（Radeon 780M / Rusticl）
 
@@ -283,6 +285,30 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 归约优化：score 内核在写分数后做 workgroup 内归约，每个 group 写 1 个
 uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此前直接
 重扫整批 16 MiB 分数会让归约占掉约 20% 的时间。
+
+### 7.3 Vulkan 后端（RADV / Radeon 780M）
+
+实现要点：
+
+- GLSL 计算内核 `native/vulkan/md5.comp`，`glslangValidator` 编译后用
+  `spirv-opt -O` 优化，SPIR-V 以 C 数组嵌入 `native/vulkan/vulkan.c`；
+- C shim 持有 Vulkan 实例、设备、命令缓冲、描述符与管线，向 Python 暴露
+  `md5fp_vulkan_run` / `md5fp_vulkan_read_scores`；
+- 每个 work-item 处理 **8 个连续候选**，`local_size=256`；score 内核在
+  workgroup 内归约出局部最大值，C 侧只读回 `group_max` 数组；
+- 自动批量 8 MiB；设备可用 `MD5FP_VULKAN_DEVICE` 指定 GPU 序号；
+- 构建需要 `libvulkan-dev`、`glslang-tools`、`spirv-tools`，入口：
+  `python native/build.py --only vulkan`。
+
+实测：
+
+| 指标 | counter | splitmix |
+|---|---:|---:|
+| `index_scores_compact` | 2066 M/s | 2127 M/s |
+| 完整 `walk` / `enumerate` | 2145 M/s | 1918–2014 M/s |
+
+Vulkan 当前约为 OpenCL 的 **70%**；批间流水线优化后再做同条件对比。
+
 
 ## 8. 目录结构
 
@@ -319,10 +345,11 @@ src/md5fp/
 ## 11. 后续接入顺序（建议）
 
 1. **x86 标量 / multi-buffer / AVX2 / AVX-512**：✅ 已完成；
-2. **OpenCL / Rusticl**：✅ 已完成（Radeon 780M，完整搜索约 1 G/s）；
-3. **Vulkan compute**：下一步（用户要求，跨厂商兜底）；
-4. **ARM NEON / RISC-V RVV**：硬件就绪后覆盖边缘设备；
-5. **NVIDIA CUDA / AMD HIP / Intel oneAPI**：按硬件可得性推进。
+2. **OpenCL / Rusticl**：✅ 已完成（Radeon 780M）；
+3. **Vulkan compute**：✅ 已完成（RADV）；
+4. **流水线 / CPU+GPU 并行**：下一步；
+5. **ARM NEON / RISC-V RVV**：硬件就绪后覆盖边缘设备；
+6. **NVIDIA CUDA / AMD HIP / Intel oneAPI**：按硬件可得性推进。
 
 每一步都先过 `validate()`，再谈吞吐。
 

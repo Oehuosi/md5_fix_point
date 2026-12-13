@@ -1,4 +1,4 @@
-# native/ —— C/C++/Rust 标量后端
+# native/ —— C/C++/Rust 标量与 Vulkan 后端
 
 三种原生实现共享同一个 C ABI，由 Python 侧通过 `ctypes` 加载：
 
@@ -17,6 +17,7 @@ python native/build.py            # 全部
 python native/build.py --only c   # 只编译 C
 python native/build.py --only cpp # 只编译 C++
 python native/build.py --only rust
+python native/build.py --only vulkan  # 需要 libvulkan-dev + glslang-tools + spirv-tools
 ```
 
 产物写入 `native/build/`（已被 `.gitignore` 忽略，不提交）：
@@ -26,6 +27,7 @@ python native/build.py --only rust
 | C (C99) | `libmd5fp_c.so` | `native_c` |
 | C++（编译同一份 C 核心） | `libmd5fp_cpp.so` | `native_cpp` |
 | Rust（cdylib，无第三方 crate） | `libmd5fp_rust.so` | `native_rust` |
+| Vulkan（GLSL → SPIR-V + C shim） | `libmd5fp_vulkan.so` | `vulkan` |
 
 macOS 产出 `.dylib`，Windows 产出 `.dll`（当前构建脚本主要验证 Linux/macOS）。
 
@@ -38,8 +40,15 @@ macOS 产出 `.dylib`，Windows 产出 `.dll`（当前构建脚本主要验证 L
 - **AVX2**：x86 上 8 路 SIMD（C/C++/Rust）；
 - **AVX-512F**：x86 上 16 路 SIMD（C/C++/Rust）。
 
-可用环境变量 `MD5FP_IMPL=scalar|multibuffer|avx2` 强制某条路径，便于测试与基准；
-未知值或不可用的 AVX2 会回退到 multi-buffer。
+可用环境变量 `MD5FP_IMPL=scalar|multibuffer|avx2|avx512` 强制某条路径，便于测试与基准；
+未知值或不可用的路径会回退。
+
+## Vulkan 后端
+
+`native/vulkan/md5.comp` 由 `glslangValidator` 编译为 SPIR-V，`spirv-opt -O`
+优化后嵌入 `native/vulkan/vulkan.c`；C shim 管理 Vulkan 实例/设备/管线，并
+暴露 `md5fp_vulkan_run` / `md5fp_vulkan_read_scores` 给 Python。每 work-item
+处理 8 个候选，`local_size=256`，workgroup 内归约出局部最大值。
 
 ## 库查找顺序
 
@@ -59,7 +68,8 @@ md5fp bench --backend all --trials 2000000      # 正确性 + 单条/批量吞�
 md5fp enumerate --k 10 --backend native_rust    # 显式选择
 ```
 
-`auto` 会按 `priority` 选择：`native_rust` > `native_cpp` > `native_c` > `python`。
+`auto` 会按 `priority` 选择：`opencl`(40) > `vulkan`(39) > `native_rust`(30) >
+`native_c`(20) > `native_cpp`(15) > `python`(0)。GPU 后端需要显式构建，未构建时不会注册。
 未构建的原生库不会被注册。
 
 ## 性能
@@ -74,7 +84,10 @@ md5fp enumerate --k 10 --backend native_rust    # 显式选择
 
 完整 `enumerate`/`walk` 的批内 bookkeeping 已整批完成，实测约 12–13 M/s
 （AVX-512），与裸评分基本同速。
-剩余优化：ARM NEON/SVE、RISC-V RVV。
+
+GPU（Radeon 780M）完整搜索：OpenCL `walk`/`enumerate` 约 3.0/2.6–2.9 G/s；
+Vulkan `walk`/`enumerate` 约 2.15/1.9–2.0 G/s。
+剩余优化：OpenCL/Vulkan 流水线、CPU+GPU 并行；ARM NEON/SVE、RISC-V RVV。
 
 ## 正确性
 

@@ -40,7 +40,7 @@ git 提交、参数、时间），这是"可复现"的物证。
 | [P-0002](../experiments/P-0002-real-orbit-sampling/README.md) | 真实轨道抽样观测 | 实验 | 已完成 |
 | [P-0003](../experiments/P-0003-prefix-score-distribution/README.md) | 前缀分数分布检验 | 实验 | 已完成（k≤5） |
 | [P-0004](../experiments/P-0004-reproduce-k10-k11/README.md) | 复现 k=10/k=11 + 吞吐标定 | 实验 | 标定完成，本机 GPU 可跑 |
-| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | x86 + iGPU OpenCL 完成，跨架构进行中 |
+| [P-0005](../experiments/P-0005-backend-throughput/README.md) | 多后端吞吐基准 | 实验 | x86 + iGPU OpenCL/Vulkan 完成，跨架构进行中 |
 
 ---
 
@@ -157,7 +157,8 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 | $k=12$ | $2^{48}$ | 249 天 | 35.8 天 | 1.1 天 | 18 小时 |
 | $k=13$ | $2^{52}$ | 10.9 年 | 1.43 年 | 17 天 | 12 天 |
 
-建议先跑 $k=10$ 验证链路，再跑 $k=11$；命令见实验目录。
+建议先跑 $k=10$ 验证链路，再跑 $k=11$；命令见实验目录。搜索优先用
+OpenCL（约 3.0 G/s）；Vulkan 当前约 2.15 G/s，作为跨厂商兜底与对比路径。
 
 ### P-0005 多后端吞吐基准
 
@@ -166,11 +167,11 @@ $k=1..4$ 与 $16^{-k}$ 高度一致（$|z|\le0.81$，$p>0.4$），前缀/后缀�
 
 开发机（AMD Ryzen 7 7840H + Radeon 780M）实测：
 
-| 入口 | 模式 | python | native_c | native_rust | opencl |
-|---|---|---:|---:|---:|---:|
-| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **2927 M/s** |
-| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2648 M/s** |
-| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3025 M/s** |
+| 入口 | 模式 | python | native_c | native_rust | opencl | vulkan |
+|---|---|---:|---:|---:|---:|---:|
+| `enumerate` | counter | 1.95 M/s | 11.56 M/s | 12.99 M/s | **2927 M/s** | 2014 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 11.59 M/s | 13.00 M/s | **2648 M/s** | 1918 M/s |
+| `walk` | counter | 1.91 M/s | 11.66 M/s | 13.07 M/s | **3025 M/s** | 2145 M/s |
 
 CPU 裸 `index_scores`（splitmix）：C scalar 5.57 → multi-buffer 8.05 →
 AVX2 10.65 → AVX-512 11.47；Rust scalar 6.44 → multi-buffer 6.99 →
@@ -178,8 +179,9 @@ AVX2 12.61 → AVX-512 13.58 M/s。完整搜索经整批 bookkeeping 后已与�
 基本同速。
 
 OpenCL（Rusticl / 780M）：`index_scores_compact` counter 2531 M/s、splitmix
-2791 M/s；完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。GPU 满载时
-`radeontop` busy 约 76–84%，sclk 2.7 GHz，主机 CPU 约 20%。
+2791 M/s；完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。Vulkan（RADV /
+780M）：compact 2066–2127 M/s；完整 `walk` 2145 M/s、`enumerate` 1918–2014
+M/s。GPU 满载时 `radeontop` busy 约 76–84%，sclk 2.7 GHz，主机 CPU 约 20%。
 完整数据与复现命令见 `artifacts/backends.json` 与实验目录。
 
 ---
