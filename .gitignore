@@ -20,7 +20,9 @@ runs/*
 !runs/.gitkeep
 *.checkpoint.json
 results.jsonl
-.venv/
+
+# 原生后端构建产物（共享库）
+native/build/
 
 # 编辑器 / 系统
 .idea/

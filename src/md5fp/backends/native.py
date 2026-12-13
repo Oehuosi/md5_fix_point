@@ -1,0 +1,121 @@
+"""原生标量后端的公共加载逻辑（ctypes）。
+
+C / C++ / Rust 共享库都导出同一个 C ABI::
+
+    void md5fp_md5_hex(const uint8_t *data, size_t len, char out[33]);
+
+本模块负责按平台拼出库名、在若干位置查找并加载。查找顺序：
+
+1. 环境变量 ``MD5FP_NATIVE_DIR`` 指向的目录；
+2. 源码仓库的 ``native/build/``；
+3. ``sys.prefix/lib``；
+4. 当前目录；
+5. 交给系统动态链接器（``LD_LIBRARY_PATH`` 等）。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from .base import Backend
+
+__all__ = ["NativeBackend", "library_filename", "load_library"]
+
+_LIB_CACHE: dict[str, Optional[ctypes.CDLL]] = {}
+
+
+def library_filename(stem: str) -> str:
+    if sys.platform == "darwin":
+        return f"lib{stem}.dylib"
+    if os.name == "nt":
+        return f"{stem}.dll"
+    return f"lib{stem}.so"
+
+
+def _candidate_paths(name: str):
+    env_dir = os.environ.get("MD5FP_NATIVE_DIR")
+    if env_dir:
+        yield Path(env_dir) / name
+    yield Path(__file__).resolve().parents[3] / "native" / "build" / name
+    yield Path(sys.prefix) / "lib" / name
+    yield Path.cwd() / name
+
+
+@lru_cache(maxsize=None)
+def _load(stem: str) -> Optional[ctypes.CDLL]:
+    name = library_filename(stem)
+    for path in _candidate_paths(name):
+        if path.is_file():
+            try:
+                return ctypes.CDLL(str(path))
+            except OSError:
+                continue
+    try:
+        return ctypes.CDLL(name)
+    except OSError:
+        return None
+
+
+def load_library(stem: str) -> Optional[ctypes.CDLL]:
+    """按名字加载共享库；找不到时返回 ``None``。"""
+    return _load(stem)
+
+
+class NativeBackend(Backend):
+    """通过 ctypes 调用原生 ``md5fp_md5_hex`` 的后端基类。"""
+
+    library_stem = ""
+
+    def __init__(self) -> None:
+        library = _load(self.library_stem)
+        if library is None:
+            raise RuntimeError(
+                f"未找到 {library_filename(self.library_stem)}；"
+                "请先运行 python native/build.py"
+            )
+        self._library = library
+        function = library.md5fp_md5_hex
+        function.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
+        function.restype = None
+        self._function = function
+
+        batch = library.md5fp_md5_hex_batch
+        batch.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_char),
+        ]
+        batch.restype = None
+        self._batch_function = batch
+
+        # 单线程搜索路径复用同一缓冲区；不要跨线程共享同一个实例。
+        self._out = ctypes.create_string_buffer(33)
+
+    def digest_hex(self, data: bytes) -> str:
+        self._function(data, len(data), self._out)
+        return self._out.value.decode("ascii")
+
+    def digest_hex_many(self, batch) -> list[str]:
+        items = list(batch)
+        if not items:
+            return []
+        length = len(items[0])
+        if any(len(item) != length for item in items):
+            return [self.digest_hex(item) for item in items]
+
+        count = len(items)
+        data = b"".join(items)
+        out = (ctypes.c_char * (count * 32))()
+        self._batch_function(data, count, length, out)
+        raw = bytes(out)
+        return [raw[i * 32:(i + 1) * 32].decode("ascii") for i in range(count)]
+
+    @classmethod
+    def is_available(cls) -> bool:
+        return _load(cls.library_stem) is not None

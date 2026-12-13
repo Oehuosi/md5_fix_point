@@ -83,3 +83,22 @@ def get_backend(name: str = "auto") -> Backend:
 def validate_backend(name: str = "auto", samples=None) -> bool:
     """校验指定后端与标准库逐字节一致。"""
     return get_backend(name).validate(samples)
+
+
+def _register_native_backends() -> None:
+    """把已构建的原生共享库注册为后端；找不到库时静默跳过。"""
+    for module_name, class_name in (
+        ("native_c", "NativeCBackend"),
+        ("native_cpp", "NativeCppBackend"),
+        ("native_rust", "NativeRustBackend"),
+    ):
+        try:
+            module = __import__(f"{__name__}.{module_name}", fromlist=[class_name])
+            backend_cls = getattr(module, class_name)
+        except Exception:  # pragma: no cover - 导入失败时不影响其他后端
+            continue
+        if backend_cls.is_available():
+            _REGISTRY[backend_cls.name] = backend_cls
+
+
+_register_native_backends()

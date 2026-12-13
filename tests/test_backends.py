@@ -37,7 +37,10 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("python", available_backends())
 
     def test_get_backend_auto_and_named(self):
-        self.assertIsInstance(get_backend("auto"), PythonBackend)
+        auto = get_backend("auto")
+        self.assertIn(auto.name, available_backends())
+        if available_backends() == ["python"]:
+            self.assertIsInstance(auto, PythonBackend)
         self.assertIsInstance(get_backend("python"), PythonBackend)
 
     def test_get_backend_is_cached(self):

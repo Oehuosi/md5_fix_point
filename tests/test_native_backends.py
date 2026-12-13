@@ -1,0 +1,82 @@
+"""原生标量后端的正确性测试（未构建共享库时自动跳过）。"""
+
+import hashlib
+import unittest
+
+from md5fp.backends import available_backends, get_backend
+from md5fp.backends.native_c import NativeCBackend
+from md5fp.backends.native_cpp import NativeCppBackend
+from md5fp.backends.native_rust import NativeRustBackend
+
+SAMPLES = [
+    b"",
+    b"hello",
+    b"abc",
+    b"a" * 55,
+    b"a" * 56,
+    b"a" * 57,
+    b"a" * 64,
+    b"a" * 1000,
+    bytes(range(256)),
+]
+
+NATIVE = [
+    cls for cls in (NativeCBackend, NativeCppBackend, NativeRustBackend) if cls.is_available()
+]
+
+
+@unittest.skipUnless(NATIVE, "原生共享库未构建（运行 python native/build.py）")
+class NativeBackendTests(unittest.TestCase):
+    def test_matches_hashlib(self):
+        for cls in NATIVE:
+            backend = cls()
+            for data in SAMPLES:
+                with self.subTest(backend=backend.name, length=len(data)):
+                    self.assertEqual(
+                        backend.digest_hex(data), hashlib.md5(data).hexdigest()
+                    )
+
+    def test_validate(self):
+        for cls in NATIVE:
+            self.assertTrue(cls().validate(), cls.name)
+
+    def test_output_shape(self):
+        for cls in NATIVE:
+            result = cls().digest_hex(b"hello")
+            self.assertIsInstance(result, str)
+            self.assertEqual(len(result), 32)
+            self.assertTrue(all(ch in "0123456789abcdef" for ch in result))
+
+    def test_registered_in_available(self):
+        names = available_backends()
+        for cls in NATIVE:
+            self.assertIn(cls.name, names)
+
+    def test_auto_prefers_native_when_built(self):
+        # 原生后端 priority 更高；构建后 auto 应选中其中之一。
+        self.assertNotEqual(get_backend("auto").name, "python")
+
+    def test_batch_matches_single(self):
+        for cls in NATIVE:
+            backend = cls()
+            same_length = [f"{i:032x}".encode("ascii") for i in range(257)]
+            with self.subTest(backend=backend.name, case="same_length"):
+                self.assertEqual(
+                    backend.digest_hex_many(same_length),
+                    [backend.digest_hex(item) for item in same_length],
+                )
+            mixed = [b"", b"a", b"hello", b"a" * 100]
+            with self.subTest(backend=backend.name, case="mixed_lengths"):
+                self.assertEqual(
+                    backend.digest_hex_many(mixed),
+                    [backend.digest_hex(item) for item in mixed],
+                )
+            with self.subTest(backend=backend.name, case="zero_length"):
+                self.assertEqual(
+                    backend.digest_hex_many([b"", b""]),
+                    [backend.digest_hex(b""), backend.digest_hex(b"")],
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
