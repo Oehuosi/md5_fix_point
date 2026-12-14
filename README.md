@@ -39,7 +39,7 @@ $s(x)=32$ 就是不动点；$s(x)\ge k$ 是可以在现实中搜索的目标。
 | 不动点期望个数 = 1 | 随机函数模型下，个数服从 $\mathrm{Poisson}(1)$，故 $P(\text{至少一个})=1-e^{-1}\approx 63.2\%$ |
 | 找不动点需要 $\sim 2^{128}$ 次 MD5 | 周期轨搜索、生日攻击、中间相遇都无法降低这个量级 |
 | 找 $k$ 位匹配需要 $\sim 2^{4k}$ 次 MD5 | 每多一位十六进制字符，成本 ×16 |
-| 当前公开纪录：**13 位** | `4b43281c630442cee0f28d8cb828f2ac` → `4b43281c630443e…` |
+| 当前公开纪录：**13 位** | `4b43057c630442cee0f28d8cb828f2ac` → `4b43057c630443e…` |
 | 12 位纪录来自 2015 年 | `54db1011d76dc70a0a9df3ff3e0b390f` |
 | 没有"局部爬山"可利用 | 有研究对 13 位纪录做 2000 万次邻域变异，结果与随机基线一致 |
 
@@ -92,7 +92,7 @@ md5fp enumerate --k 10 --out runs/enum.jsonl --checkpoint runs/cp.json
 md5fp enumerate --k 10 --resume --checkpoint runs/cp.json
 
 # 校验某个串的成绩
-md5fp score 4b43281c630442cee0f28d8cb828f2ac
+md5fp score 4b43057c630442cee0f28d8cb828f2ac
 ```
 
 运行测试：
