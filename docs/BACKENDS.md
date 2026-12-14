@@ -289,6 +289,9 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此前直接
 重扫整批 16 MiB 分数会让归约占掉约 20% 的时间。
 
+后续微优化项（选择性写分数、64 位快速路径、packed 写、Vulkan 降 VGPR 等）
+已整理到 `docs/TODO.md §1.4.5`，当前暂缓。
+
 ### 7.3 Vulkan 后端（RADV / Radeon 780M）
 
 实现要点：
@@ -313,6 +316,7 @@ uint 到 `group_max`；第二个内核只扫描约 256 KB 的 `group_max`。此�
 
 监控：GPU busy 约 74–98%（波动），主机 CPU 约 15%。预取后 Vulkan 约为
 OpenCL 的 **65–70%**；同一台机器上 OpenCL 仍是首选，Vulkan 作为跨厂商兜底。
+后续微优化项见 `docs/TODO.md §1.4.5`（暂缓）。
 
 
 ### 7.4 CPU+GPU 并行（负面结果）

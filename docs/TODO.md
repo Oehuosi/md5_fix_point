@@ -162,6 +162,54 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
     功耗/频率，总吞吐不升反降；GPU-only 最高。
 - **阶段**：Phase 4（已完成）。
 
+### 1.4.5 GPU 后端后续优化点（暂缓，后期再评估）
+
+**当前基线（2026-12-14/15）**
+
+- OpenCL：完整 `walk` 4030 M/s，`enumerate` 3281–3877 M/s；GPU busy 90–96%，
+  `sclk` 2.7 GHz，主机 CPU 约 7–10%，VRAM 约 11%；`UNROLL=4`、`local=64`、
+  16 批预取、16 MiB 批量；裸 `compact_many` 4134–4188 M/s。
+- Vulkan：完整 `walk` 2569 M/s，`enumerate` 2249–2465 M/s，约为 OpenCL 的
+  65%；`UNROLL=8`、`local=256`、8 批预取、8 MiB 批量；RADV shader stats：
+  VGPR 168、Subgroups/SIMD 6、6167 instructions / 8 candidates ≈ 771 条/hash。
+
+**状态：暂缓**。先推进 k=12/13 搜索与硬件相关后端；仅在需要最后几个百分点、
+或要让 Vulkan 成为无 OpenCL 环境的主路径时再回来。
+
+#### OpenCL（预计总空间 5–8%）
+
+| 项 | 做法 | 成本 | 预期收益 | 备注 |
+|---|---|---|---|---|
+| 选择性写分数 | 传 `target_k`，仅 `score >= target_k` 时写 scores；命中批再重算完整分数 | 低–中（0.5–1 天） | 1–3% | 需改内核签名与 compact API |
+| packed 分数写 | 每 work-item 的 4 个分数合并为 1 个 `uint` 写 | 低（0.5 天） | 0–2% | 编译器可能已合并相邻字节写 |
+| 融合归约 | score 内核内 `atomicMax` 到全局 uint，去掉第二个归约内核 | 中（1 天） | 0–1% | 当前归约已很便宜 |
+| 64 位快速路径 | 索引 < 2^64 时省去 128 位加法与多余格式化 | 中（1 天） | 1–2% | 代码重复 |
+| 多队列重叠 | 两个命令队列/事件，重叠下一批 score 与当前批读回 | 高（2–3 天） | 2–4% | busy 已 90–96% |
+| 更深预取 | 16 → 32 批 | 低（改常量） | 约 +1% | 显存 256 → 512 MB，不划算 |
+| 编译/驱动 | `-cl-std`、uniform workgroup、Mesa/LLVM 升级 | 低–中 | 0–10% 不确定 | 有回归风险 |
+
+已排除：`UNROLL`/`local` 调参（U=4、L=64 已最优）、把 batch 增到 32 MiB
+（吞吐掉到约 0.8 G/s）、Rust 主机侧重写（≈0）。
+
+#### Vulkan（预计空间 20–30%，但可能仍低于 OpenCL）
+
+| 项 | 做法 | 成本 | 预期收益 | 备注 |
+|---|---|---|---|---|
+| 降 VGPR / 提占用率 | 试 `UNROLL=6`、调 local、减少 message word 存活 | 中（1–2 天） | 5–15% | 当前 VGPR 168、6 subgroups/SIMD |
+| uint32 / packed scores | 替换 `uint8_t` SSBO 或每 work-item 打包写 | 低–中（0.5–1 天） | 2–5% | 需改 GLSL 与 C shim 读回 |
+| 子组/波形控制 | `VK_EXT_subgroup_size_control` 或 RADV 选项 | 中（1–2 天） | 5–15% 不确定 | 需查 RADV 支持 |
+| SPIR-V pass | `spirv-opt` 寄存器压力/循环展开等 | 低（0.5 天） | 0–5% | 已用 `-O` |
+| 选择性写分数 | 同 OpenCL | 低–中 | 1–3% | 需改 GLSL/C shim |
+
+已排除：Rust/C 主机侧重写（主机只占约 3%）、Rust-GPU 重写着色器
+（实验性、周期长）。
+
+#### 通用已排除项
+
+- CPU+GPU 并行：同一 APU 上是负面结果（详见 `BACKENDS.md §7.4`）；
+- Rust 重写主机侧：0–2%，但引入 Cargo/crate 依赖；
+- 为最后几个百分点升级系统 Mesa/LLVM：收益不确定、回归风险高。
+
 ### 1.5 校验策略
 
 | 项 | 做什么 | 怎么做 | 阶段 |

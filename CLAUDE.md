@@ -177,7 +177,8 @@ src/md5fp/
   聚合实测约 91 M/s（每 10 万次 flush 会降到 56–60 M/s）。
 - 当前开发机（AMD Radeon 780M）的 GPU 路线：OpenCL / Rusticl 与 Vulkan
   均已完成，批间预取也已接入；CPU+GPU 并行在同一 APU 上是负面结果
-  （争功耗/频率，GPU-only 最高）。ARM/RISC-V 向量后端等硬件就绪后再做。
+  （争功耗/频率，GPU-only 最高）。GPU 后续微优化点记在 `docs/TODO.md §1.4.5`，
+  当前暂缓；ARM/RISC-V 向量后端等硬件就绪后再做。
 - 未完成的设计、阶段计划与开放问题记录在 `docs/TODO.md`；完成一项就更新状态。
 - `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
   后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。
