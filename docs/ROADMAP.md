@@ -24,7 +24,7 @@
 - OpenCL/Vulkan 批间预取：已完成（OpenCL 16 批，`walk` 4030 M/s；Vulkan 8 批，2569 M/s）；
 - CPU+GPU 并行：负面结果（同一 APU 争功耗/频率，GPU-only 最高）；
 - 当前下一步：ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做；
-  独显机器上再评估 CPU+GPU 并行。
+  独显机器上再评估 CPU+GPU 并行；GPU 微优化 backlog 已记入 `docs/TODO.md §1.4.5`（暂缓）。
 
 ---
 
@@ -118,6 +118,7 @@ P-0004 的 k=10 / k=11 完整搜索已在开发机 GPU 上完成。
 - [x] OpenCL（AMD / Intel 核显 / ARM Mali）：Rusticl / Radeon 780M 已完成
 - [x] Vulkan compute（跨厂商兜底）：RADV / Radeon 780M 已完成
 - [ ] 单机多设备并行（`CompositeBackend` 或 pool 组合）
+- [ ] GPU 微优化（OpenCL/Vulkan 剩余空间，见 `TODO.md §1.4.5`，暂缓）
 
 **验收**：单卡吞吐达到 10–100 GH/s 量级；结果一致性测试通过。
 
