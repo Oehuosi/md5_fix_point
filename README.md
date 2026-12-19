@@ -159,7 +159,7 @@ CPU 裸评分可达 **13.58 M/s**（Rust AVX-512），完整 `enumerate`/`walk` 
 
 OpenCL 后端用 ctypes 加载系统 `libOpenCL`，内核完成候选生成、MD5 与前缀比较，
 并用 `index_scores_compact` 在 GPU 端归约批内最大值。Radeon 780M 上完整
-`walk` 约 **3.7–3.8 G/s**、`enumerate` 约 **3.3–3.9 G/s**，相对 8 核 CPU
+`walk` 约 **4.0 G/s**、`enumerate` 约 **3.3–3.9 G/s**，相对 8 核 CPU
 聚合约 40×；16 批预取后 GPU busy 约 90–96%，`sclk` 2.7 GHz。
 
 Vulkan 后端由 GLSL 内核（glslangValidator + spirv-opt）和 C shim 组成，
