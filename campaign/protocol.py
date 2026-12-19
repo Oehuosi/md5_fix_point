@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import stat
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -1053,6 +1054,78 @@ def validate_proposal(
         elif head_results[rel] != base_rec:
             errors.append(f"结果文件不可修改: {rel}")
 
+    return errors
+
+
+ALLOWED_STATE_PR_RE = re.compile(
+    r"^campaign/state/shards/[0-9a-f]{2}/[0-9a-f]+\.json$"
+)
+ALLOWED_RESULT_PR_RE = re.compile(
+    r"^campaign/results/[a-z][a-z0-9_]*/[0-9a-f]{32}\.json$"
+)
+
+
+def _tree_snapshot(root: str | os.PathLike[str]) -> dict[str, tuple[str, object]]:
+    """对仓库树做只读快照，用于校验 PR 只改动允许的数据路径。"""
+    base = Path(root)
+    if not base.is_dir():
+        raise ValidationError(f"目录不存在: {root}")
+    snapshot: dict[str, tuple[str, object]] = {}
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        dirnames[:] = sorted(
+            name for name in dirnames if name not in (".git", ".locks", "__pycache__")
+        )
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            rel = path.relative_to(base).as_posix()
+            if rel == ".git" or rel.endswith(".pyc"):
+                continue
+            try:
+                st = path.lstat()
+            except OSError as exc:
+                raise ValidationError(f"无法读取 {rel}: {exc}") from exc
+            if stat.S_ISLNK(st.st_mode):
+                snapshot[rel] = ("symlink", os.readlink(path))
+            elif stat.S_ISREG(st.st_mode):
+                digest = hashlib.sha256()
+                try:
+                    with open(path, "rb") as handle:
+                        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                except OSError as exc:
+                    raise ValidationError(f"无法读取 {rel}: {exc}") from exc
+                snapshot[rel] = ("file", digest.hexdigest())
+            else:
+                snapshot[rel] = ("other", st.st_mode)
+    return snapshot
+
+
+def validate_repo_paths(
+    base_root: str | os.PathLike[str],
+    head_root: str | os.PathLike[str],
+) -> list[str]:
+    """校验 base -> head 整个仓库的改动路径是否全部位于 campaign 数据目录。
+
+    允许：``campaign/state/shards/<2hex>/<hex>.json`` 与
+    ``campaign/results/<type>/<32hex>.json``。
+    其他任何新增/修改/删除（代码、文档、workflow、配置等）都会被拒绝。
+    """
+    errors: list[str] = []
+    try:
+        base = _tree_snapshot(base_root)
+        head = _tree_snapshot(head_root)
+    except ValidationError as exc:
+        return [str(exc)]
+    changed = sorted(
+        (set(base) ^ set(head))
+        | {path for path in set(base) & set(head) if base[path] != head[path]}
+    )
+    for rel in changed:
+        if ALLOWED_STATE_PR_RE.fullmatch(rel):
+            continue
+        if ALLOWED_RESULT_PR_RE.fullmatch(rel):
+            continue
+        errors.append(f"PR 不允许修改 campaign 数据目录之外的路径: {rel}")
     return errors
 
 
