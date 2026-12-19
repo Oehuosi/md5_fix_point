@@ -234,10 +234,11 @@ done: 终态，不可修改
 `head.ref == main` 时，传入 `--allow-code-sync` 跳过路径范围限制，但仍校验
 campaign 状态/结果提案。其他 PR 即使尝试改代码也会被拒绝；外部 fork 无法伪造该条件。
 
-校验通过后合并仍由维护者确认；后续可升级为 bot 自动合并低风险状态更新。分支保护可把
-该 job（`validate`）设为合并前必需检查，并开启“要求分支在合并前保持最新”。Action 始终
-执行 base 分支（`campaign-state`）上的 `campaign/tool.py`，因此状态分支应保持校验器
-可用。
+校验通过后合并仍由维护者确认；后续可升级为 bot 自动合并低风险状态更新。当前仓库已启用
+Rulesets：`main` 与 `campaign-state` 均要求通过 PR 合入、禁止 force push/删除，
+`bypass_actors` 为空；`campaign-state` 已把该 job（`validate`）设为必需检查，并开启
+“要求分支在合并前保持最新”。Action 始终执行 base 分支（`campaign-state`）上的
+`campaign/tool.py`，因此状态分支应保持校验器可用。
 
 `--hook` 示例（在心跳/完成/释放后提交并推送当前 PR 分支；首次 claim 的状态会随第一次
 heartbeat/finish/release 一并提交）：
