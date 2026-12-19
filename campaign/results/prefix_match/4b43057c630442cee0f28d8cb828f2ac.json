@@ -1,0 +1,11 @@
+{
+  "digest": "4b43057c630443e287ab2bbb72af534a",
+  "input": "4b43057c630442cee0f28d8cb828f2ac",
+  "kind": "campaign_result",
+  "owner": "ci-smoke-test",
+  "schema": 1,
+  "score": 13,
+  "target_k": 13,
+  "timestamp": "2026-12-19T13:51:02+00:00",
+  "type": "prefix_match"
+}
