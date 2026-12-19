@@ -229,7 +229,9 @@ done: 终态，不可修改
    `campaign/results/**`），再执行 §7 的状态/结果/提案校验。
 
 校验通过后合并仍由维护者确认；后续可升级为 bot 自动合并低风险状态更新。分支保护可把
-该 job（`validate`）设为合并前必需检查。
+该 job（`validate`）设为合并前必需检查。Action 始终执行 base 分支（`campaign-state`）
+上的 `campaign/tool.py`；若主分支更新了校验器或 workflow，需要把 `main` 同步合并到
+`campaign-state`（允许状态分支代码暂时落后，但校验器建议保持可用）。
 
 `--hook` 示例（在心跳/完成/释放后提交并推送当前 PR 分支；首次 claim 的状态会随第一次
 heartbeat/finish/release 一并提交）：
