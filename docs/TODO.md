@@ -361,9 +361,10 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   含 `campaign/state/README.md`、`campaign/results/README.md`、校验工具与 workflow；
   PR 只允许修改数据目录。
 - [x] **GitHub Action 校验工作流**：`.github/workflows/campaign-validate.yml` 在 PR
-  指向 `campaign-state` 时检出 base（可信校验器）与 head（仅数据），运行
-  `validate --base-root base --head-root head`，检查整仓库路径范围、状态/结果/提案；
-  只读权限、不执行 head 代码、不自动合并。
+  指向 `campaign-state` 时检出 base（可信校验器）与 merge ref（实际合入结果，仅数据），
+  运行 `validate --base-root base --head-root head`，检查整仓库路径范围、状态/结果/提案；
+  只读权限、不执行 head 代码、不自动合并；同仓库 `main -> campaign-state` 代码同步 PR
+  自动 `--allow-code-sync`。
 - [x] `tool.py validate` 增加 `--base-root/--head-root` 整树路径范围校验，并补测试。
 
 ### 7.2 后续（按优先级）
