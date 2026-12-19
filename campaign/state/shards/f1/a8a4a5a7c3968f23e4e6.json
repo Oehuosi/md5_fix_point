@@ -1,0 +1,19 @@
+{
+  "backend": "opencl",
+  "best": {
+    "digest": "f1a8a4a5abf608ac040509a8b32dab5d",
+    "input": "f1a8a4a5a7c3968f23e4e606755dcb0d",
+    "score": 9
+  },
+  "end": "f1a8a4a5a7c3968f23e4e70000000000",
+  "finished_at": "2026-12-19T15:15:58+00:00",
+  "kind": "campaign_shard",
+  "next_index": "f1a8a4a5a7c3968f23e4e70000000000",
+  "owner": "oehuosi-780m-pilot",
+  "schema": 1,
+  "shard": "f1a8a4a5a7c3968f23e4e6",
+  "shard_bits": 40,
+  "start": "f1a8a4a5a7c3968f23e4e60000000000",
+  "status": "done",
+  "updated_at": "2026-12-19T15:15:58+00:00"
+}
