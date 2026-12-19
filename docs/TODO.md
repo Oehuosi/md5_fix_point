@@ -325,7 +325,8 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 4. **进程级分片优先于进程内组合**：先保证容错、可跨机器，再做单机多设备融合。
 5. **NPU/DSA 只预留接口**，是否高效映射 MD5 需逐设备评估，不预先承诺性能。
 6. **Campaign 默认值**：目录 `campaign/`（与 `src/` 同级）；分片 $2^{40}$（$2^{88}$ 个）；
-   心跳 2 h、租约 6 h；状态分支 `campaign-state`；当前采用 PR + 校验客户端（方案 B）；
+   心跳 2 h、租约 6 h；状态分支 `campaign-state`；采用 PR + GitHub Action 校验
+   （方案 B，校验不自动合并）；
    不预分配全空间，允许非顺序选片；`done` 不可变，结果文件只增不改。
 
 ---
@@ -354,16 +355,23 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   `base -> head` 提案校验（租约冲突、进度/best 单调、done 不可变、结果只增不改）。
 - [x] `campaign/tool.py`：`status`/`claim`/`heartbeat`/`release`/`finish`/`run`/`validate`；
   `run` 调用 `walk.py`，维护心跳、信号释放、结果归档，并支持 `--hook` 对接 git/PR 脚本。
-- [x] `tests/test_campaign.py`：19 个用例覆盖几何、竞争、租约过期接管、释放续跑、
-  结果校验、提案校验、`tool.py run` 端到端续跑。
+- [x] `tests/test_campaign.py`：21 个用例覆盖几何、竞争、租约过期接管、释放续跑、
+  结果校验、提案校验、PR 路径范围校验、`tool.py run` 端到端续跑。
+- [x] **`campaign-state` 分支初始化**：基于当前代码分支创建（允许代码落后 `main`），
+  含 `campaign/state/README.md`、`campaign/results/README.md`、校验工具与 workflow；
+  PR 只允许修改数据目录。
+- [x] **GitHub Action 校验工作流**：`.github/workflows/campaign-validate.yml` 在 PR
+  指向 `campaign-state` 时检出 base（可信校验器）与 head（仅数据），运行
+  `validate --base-root base --head-root head`，检查整仓库路径范围、状态/结果/提案；
+  只读权限、不执行 head 代码、不自动合并。
+- [x] `tool.py validate` 增加 `--base-root/--head-root` 整树路径范围校验，并补测试。
 
 ### 7.2 后续（按优先级）
 
-- [ ] **GitHub Action 校验工作流**：在 `campaign-state` PR 上检出 base/head，
-  运行 `python campaign/tool.py validate --base-dir ... --head-dir ...`；先只检查，
-  可信后对低风险状态更新自动合并。方案 B 的 bot 部分目前仍需本地/维护者执行。
-- [ ] **`campaign-state` 分支引导与压缩自动化**：创建初始分支/保护规则；定期快照压缩
-  脚本与流程（当前契约已规定，工具未自动化）；开放 PR 清理与 tag 保留。
+- [ ] **bot 自动合并与分支保护**：校验 workflow 已接入；后续配置分支保护把 `validate`
+  设为必需检查，并评估对低风险状态更新自动合并（高分数/异常路径人工复核）。
+- [ ] **历史压缩自动化**：定期快照压缩脚本与流程（当前契约 §10 已规定，工具未自动化）；
+  开放 PR 清理与 tag 保留。
 - [ ] **节点签名与审计自动化**：状态/结果可选 Ed25519 签名、owner 信誉、随机
   重算审计任务（GPU 单分片约 4.5 分钟）；高分数结果自动复核。
 - [ ] **非前缀结果类型的谓词支持**：为 `digest_equals_reverse` 等增加 walk/CPU/GPU

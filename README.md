@@ -136,7 +136,7 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
 节点领取分片、运行 `walk.py`、按 2 小时心跳续租（租约 6 小时），完成后标记 done；
 租约过期后其他节点可从 `next_index` 接管而不重复已完成部分。账本不预分配全空间，
 允许 `lowest` / `random` / 指定分片等非顺序选择；状态与结果放在独立
-`campaign-state` 分支，当前采用 PR + 校验客户端（方案 B）。
+`campaign-state` 分支，采用 PR + GitHub Action 自动校验（方案 B，校验只读、不自动合并）。
 
 ```bash
 python campaign/tool.py status --state-dir ../md5fp-state/campaign

@@ -126,7 +126,8 @@ P-0004 的 k=10 / k=11 完整搜索已在开发机 GPU 上完成。
 
 - [x] 社区协作遍历账本 `campaign/`（分片 $2^{40}$、租约/心跳、结果类型、PR 校验客户端；
   见 `campaign/README.md`、`campaign/CONTRACTS.md`）
-- [ ] GitHub Action 自动校验与 bot 自动合并（方案 B 后续）
+- [x] `campaign-state` 分支初始化与 GitHub Action 校验工作流（路径范围 + 状态/结果校验）
+- [ ] bot 自动合并与分支保护策略（方案 B 后续；当前 Action 只校验）
 - [ ] 节点签名/信誉与随机重算审计自动化
 - [ ] 非前缀结果类型的 GPU/CPU 内核谓词支持（如 `digest_equals_reverse`）
 - [ ] 跨机器 pool 协调（共享文件或轻量网络协议；规模扩大后再考虑在线服务）
