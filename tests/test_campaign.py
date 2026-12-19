@@ -511,6 +511,19 @@ class CampaignPrScopeTests(unittest.TestCase):
                 ["validate", "--base-root", str(self.base), "--head-root", str(self.head)]
             )
         self.assertEqual(code, 1)
+        # 维护者 main -> campaign-state 代码同步 PR 可显式放行路径范围。
+        with mock.patch("sys.stdout"):
+            code = tool.main(
+                [
+                    "validate",
+                    "--base-root",
+                    str(self.base),
+                    "--head-root",
+                    str(self.head),
+                    "--allow-code-sync",
+                ]
+            )
+        self.assertEqual(code, 0)
 
 
 class CampaignToolRunTests(unittest.TestCase):

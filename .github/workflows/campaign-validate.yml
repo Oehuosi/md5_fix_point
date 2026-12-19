@@ -29,13 +29,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout PR head revision (data only)
+      - name: Checkout PR merge result (data only)
         uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
           path: head
           fetch-depth: 0
           persist-credentials: false
 
       - name: Validate path scope, state transitions, and results
-        run: python3 -B base/campaign/tool.py validate --base-root base --head-root head
+        env:
+          # 仅允许同仓库 main -> campaign-state 的维护者代码同步 PR 改动代码；
+          # main 自身受 PR 保护，外部 fork 不能伪造该条件。
+          ALLOW_CODE_SYNC: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'main' }}
+        run: |
+          if [ "$ALLOW_CODE_SYNC" = "true" ]; then
+            python3 -B base/campaign/tool.py validate --base-root base --head-root head --allow-code-sync
+          else
+            python3 -B base/campaign/tool.py validate --base-root base --head-root head
+          fi

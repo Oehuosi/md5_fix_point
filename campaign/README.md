@@ -129,6 +129,10 @@ Action 只使用只读权限校验，不执行 head 中的代码，也不自动�
 `python campaign/tool.py validate --base-dir ... --head-dir ...`。若合并冲突或租约已被
 其他节点接管，应停止当前分片并重新拉取最新状态。
 
+若主分支更新了 `campaign/` 校验器或 workflow，需要同步到 `campaign-state`：从同一仓库的
+`main` 分支向 `campaign-state` 发 PR；Action 对该来源自动使用 `--allow-code-sync`
+放行代码路径（普通 PR 仍只允许改数据目录），合并后状态分支就拥有最新校验器。
+
 > 说明：`--hook` 只是把状态同步交给用户的脚本/git 流程；心跳 PR 合并延迟超过租约时，
 > 其他节点可能按规则接管。生产部署应保证心跳提交能及时合并，或把 `--lease-seconds`
 > 调大以适配合并延迟。
