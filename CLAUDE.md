@@ -195,7 +195,11 @@ campaign/
 - 顶层目录 `campaign/` 与 `src/` 同级；运行时同样零第三方依赖，不导入 `md5fp`。
 - 默认分片 $2^{40}$（共 $2^{88}$ 个），心跳 2 小时、租约 6 小时；数据放在专用分支
   `campaign-state` 的 `campaign/state/` 与 `campaign/results/`，不预分配全空间，
-  允许非顺序选片（`lowest` / `random` / 显式 `--shard`）。
+  允许非顺序选片（`lowest` / `random` / 显式 `--shard`）。状态分支可保留代码快照
+  （允许落后 `main`），但 PR 只允许修改上述两个数据目录。
+- GitHub Action `.github/workflows/campaign-validate.yml` 在 PR 指向 `campaign-state`
+  时，用 base 的可信校验器检查路径范围 + 状态/结果提案（只读权限、不执行 head 代码、
+  不自动合并）。
 - 状态每分片一个 JSON（`claimed`/`done`/`released`），租约过期可接管并保留
   `next_index`/`best`；结果每 `(type, input)` 一个不可变 JSON，必须可离线重算 MD5。
 - 当前方案 B：PR + `python campaign/tool.py validate --base-dir ... --head-dir ...`

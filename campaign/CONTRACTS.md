@@ -39,8 +39,11 @@
 
 ## 3. 状态分支与目录布局
 
-专用分支：`campaign-state`。该分支只保存数据，不含代码，因此与主分支代码不冲突，
-可随时合并或独立演进。数据根目录约定为该分支下的 `campaign/`：
+专用分支：`campaign-state`。该分支是代码仓库的独立分支，可保留代码快照（允许落后于
+`main`，不影响账本）；状态与结果始终放在独立的 `campaign/state/` 与 `campaign/results/`
+目录，与代码路径不冲突，可随时合并回 `main`。为保持审计简单，针对该分支的 PR
+**只允许**修改下面两个数据目录，由 §7.1 的 GitHub Action 强制检查。数据根目录约定为该
+分支下的 `campaign/`：
 
 ```text
 campaign/
@@ -209,6 +212,25 @@ done: 终态，不可修改
    低风险状态更新。合并冲突时节点 rebase 最新状态后重试；若分片已被他人接管，停止并
    重新领取。
 
+### 7.1 GitHub Action 校验
+
+`.github/workflows/campaign-validate.yml` 在 PR 目标为 `campaign-state` 时触发，
+使用只读 `GITHUB_TOKEN`（`permissions: contents: read`），不自动合并：
+
+1. 把 PR 的 base SHA 检出到 `base/`，作为**可信校验器**来源；
+2. 把 PR head 检出到 `head/`，只将其作为数据读取，**不执行 head 中的任何代码**；
+3. 运行：
+
+   ```bash
+   python3 base/campaign/tool.py validate --base-root base --head-root head
+   ```
+
+   先做整棵仓库树的路径范围校验（只允许 `campaign/state/shards/**` 与
+   `campaign/results/**`），再执行 §7 的状态/结果/提案校验。
+
+校验通过后合并仍由维护者确认；后续可升级为 bot 自动合并低风险状态更新。分支保护可把
+该 job（`validate`）设为合并前必需检查。
+
 `--hook` 示例（在心跳/完成/释放后提交并推送当前 PR 分支；首次 claim 的状态会随第一次
 heartbeat/finish/release 一并提交）：
 
@@ -280,7 +302,10 @@ python campaign/tool.py run \
 # 校验一个状态根（schema + 所有结果）
 python campaign/tool.py validate --state-dir ../md5fp-state/campaign
 
-# 校验 base -> head 提案（bot 使用）
+# 校验 base -> head 提案（bot / Action 使用；含整仓库路径范围检查）
+python campaign/tool.py validate --base-root /tmp/base --head-root /tmp/head
+
+# 只校验两个 campaign 数据目录（本地调试）
 python campaign/tool.py validate --base-dir /tmp/base/campaign --head-dir /tmp/head/campaign
 
 # 查看摘要

@@ -80,14 +80,14 @@ python campaign/tool.py validate --state-dir /tmp/md5fp-campaign
 
 ## 使用 `campaign-state` 分支（方案 B：PR + 校验 bot）
 
-主分支保存代码与文档；账本数据放在独立分支 `campaign-state`，其根目录下同样是
-`campaign/state/` 与 `campaign/results/`。数据和代码分开，状态分支可以随时合并到主分支
-而不产生代码冲突。
+`campaign-state` 是专用状态分支，可保留代码快照（允许落后于 `main`，不影响账本）；
+账本数据始终在独立的 `campaign/state/` 与 `campaign/results/` 目录，和代码路径不冲突，
+可以随时合并回主分支。针对 `campaign-state` 的 PR 只允许修改这两个数据目录。
 
 推荐用独立 worktree 操作状态：
 
 ```bash
-# 一次性：拉取状态分支到相邻目录（若远端还没有该分支，可先由维护者创建）
+# 一次性：拉取已初始化的状态分支到相邻目录
 git fetch origin campaign-state
 git worktree add ../md5fp-state campaign-state
 
@@ -116,16 +116,18 @@ python campaign/tool.py run \
 - `CAMPAIGN_OWNER`：节点标识
 - `CAMPAIGN_STATE_DIR`：状态目录
 
-节点把分支推到 fork/远端并开 PR 到 `campaign-state`。维护者或 bot 运行：
+节点把分支推到 fork/远端并开 PR 到 `campaign-state`。GitHub Action
+`.github/workflows/campaign-validate.yml` 会自动运行：
 
 ```bash
-# base/head 分别是目标分支与 PR 分支的 campaign/ 目录
-python campaign/tool.py validate --base-dir /tmp/base/campaign --head-dir /tmp/head/campaign
+# 可信 base 校验器 + head 数据；校验整仓库路径范围、状态转移、租约冲突与结果
+python3 base/campaign/tool.py validate --base-root base --head-root head
 ```
 
-校验通过后合并。当前阶段（方案 B）由维护者确认合并；后续可接 GitHub Action 自动校验，
-并对低风险状态更新自动合并。若合并冲突或租约已被其他节点接管，应停止当前分片并重新
-拉取最新状态。
+Action 只使用只读权限校验，不执行 head 中的代码，也不自动合并；校验通过后由维护者合并
+（后续可升级为 bot 自动合并低风险状态更新）。本地也可以对两个 campaign 数据目录运行
+`python campaign/tool.py validate --base-dir ... --head-dir ...`。若合并冲突或租约已被
+其他节点接管，应停止当前分片并重新拉取最新状态。
 
 > 说明：`--hook` 只是把状态同步交给用户的脚本/git 流程；心跳 PR 合并延迟超过租约时，
 > 其他节点可能按规则接管。生产部署应保证心跳提交能及时合并，或把 `--lease-seconds`
