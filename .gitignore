@@ -28,3 +28,6 @@ native/build/
 .idea/
 .vscode/
 .DS_Store
+
+# campaign 本地分片锁（仅进程间互斥，不提交）
+campaign/state/.locks/
