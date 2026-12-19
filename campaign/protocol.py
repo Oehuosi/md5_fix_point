@@ -1072,9 +1072,7 @@ def _tree_snapshot(root: str | os.PathLike[str]) -> dict[str, tuple[str, object]
         raise ValidationError(f"目录不存在: {root}")
     snapshot: dict[str, tuple[str, object]] = {}
     for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
-        dirnames[:] = sorted(
-            name for name in dirnames if name not in (".git", ".locks", "__pycache__")
-        )
+        dirnames[:] = sorted(name for name in dirnames if name not in (".git", "__pycache__"))
         for name in sorted(filenames):
             path = Path(dirpath) / name
             rel = path.relative_to(base).as_posix()
