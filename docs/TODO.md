@@ -134,9 +134,9 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
     未命中时完全不回传整批分数；
   - 每 work-item 处理 4 个索引（`UNROLL=4`）提供 ILP；
   - `walk` 默认改为按时间 flush（0/5s），`enumerate` 在大批次下把有效检查点
-    间隔放大到 64 个批次。
+    间隔放大到 256 个批次。
 - **验收**：OpenCL 与 Python 逐字节一致；k=8 命中与 CPU 完全一致；
-  完整 `walk` 3025 M/s、`enumerate` 2648–2927 M/s。
+  完整 `walk` 4030 M/s、`enumerate` 3281–3877 M/s。
 - **阶段**：Phase 4（已完成）。
 
 ### 1.4.4 批间流水线与 CPU+GPU 并行（已完成）

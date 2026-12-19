@@ -160,7 +160,7 @@ src/md5fp/
 - OpenCL 后端（`opencl`）用 ctypes 加载系统 `libOpenCL`，内核完成
   counter/splitmix → MD5 → 前缀比较；`index_scores` 返回 `bytes`，
   `UNROLL=4`、16 MiB 批量、16 批预取；score 内核内做 per-workgroup max。
-  Radeon 780M 上完整 `walk` 约 3.7–3.8 G/s、`enumerate` 约 3.3–3.9 G/s。`digest_hex` 仍委托
+  Radeon 780M 上完整 `walk` 约 4.0 G/s、`enumerate` 约 3.3–3.9 G/s。`digest_hex` 仍委托
   hashlib，GPU 热路径用 `md5fp bench --index-trials` 测。
 - Vulkan 后端（`vulkan`）由 GLSL 内核 + C shim 组成（`native/vulkan/`），
   ctypes 加载 `libmd5fp_vulkan.so`；每 work-item 8 个候选、local_size=256，

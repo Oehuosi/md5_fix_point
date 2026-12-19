@@ -5,7 +5,7 @@
 
 原则：**先跑通，再优化；先可复现，再求快；文档始终与仓库实际状态一致。**
 
-**当前进度（2026-12-13）**
+**当前进度（2026-12-19）**
 
 - Phase 0 骨架与链路：已完成；
 - Phase 1 实验：P-0001 / P-0002 / P-0003 完成；P-0004 k=10、k=11 完成；
@@ -18,9 +18,9 @@
 - `pool --stop-on-hit` 与 worker 按时间 flush：已完成（8 worker 聚合约 91 M/s），
   k=8 / k=9 验证通过；
 - Phase 4 的 **OpenCL / Rusticl**（Radeon 780M）：已完成；完整 `walk`
-  约 3025 M/s、`enumerate` 2648–2927 M/s，GPU busy 76–84%；
-- Phase 4 的 **Vulkan / RADV**：已完成；完整 `walk` 约 2145 M/s、
-  `enumerate` 1918–2014 M/s；
+  约 4030 M/s、`enumerate` 3281–3877 M/s，GPU busy 90–96%；
+- Phase 4 的 **Vulkan / RADV**：已完成；完整 `walk` 约 2569 M/s、
+  `enumerate` 2249–2465 M/s；
 - OpenCL/Vulkan 批间预取：已完成（OpenCL 16 批，`walk` 4030 M/s；Vulkan 8 批，2569 M/s）；
 - CPU+GPU 并行：负面结果（同一 APU 争功耗/频率，GPU-only 最高）；
 - 当前下一步：ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做；

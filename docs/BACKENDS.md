@@ -242,22 +242,22 @@ C/C++/Rust 共享同一个 C ABI，Python 侧通过 `ctypes` 加载。
 
 | 入口 | 模式 | python | native_rust | native_c | opencl (780M) | vulkan (780M) |
 |---|---|---:|---:|---:|---:|---:|
-| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **2648 M/s** | 1918 M/s |
-| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **2927 M/s** | 2014 M/s |
-| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **3025 M/s** | 2145 M/s |
+| `enumerate` | splitmix | 0.88 M/s | 13.00 M/s | 11.59 M/s | **3281 M/s** | 2249 M/s |
+| `enumerate` | counter | 1.95 M/s | 12.99 M/s | 11.56 M/s | **3877 M/s** | 2465 M/s |
+| `walk` | counter | 1.91 M/s | 13.07 M/s | 11.66 M/s | **4030 M/s** | 2569 M/s |
 
 结论：
 
 - 整批 bookkeeping 消除了 Python 逐项循环；CPU 完整搜索已接近裸
   `index_scores`（13.58 M/s，Rust AVX-512），相对 `python` 后端约 14×；
-- OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **2.6–3.0 G/s**，
-  相对 8 核 CPU 聚合约 30×；
+- OpenCL/Rusticl 在 Radeon 780M 上把完整搜索推到约 **3.3–4.0 G/s**，
+  相对 8 核 CPU 聚合约 40×；
 - 优先级按实测调整：`opencl`(40) > `vulkan`(39) > `native_rust`(30) >
   `native_c`(20) > `native_cpp`(15) > `python`(0)；
 - Rust multi-buffer 受 LLVM 优化影响，仅略高于 scalar；Rust AVX2/AVX-512
   均略快于 C；
-- 下一步：把 OpenCL / Vulkan 的批间流水线做深（双缓冲/多批预取），并测试
-  CPU+GPU 并行；ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
+- 批间预取与 CPU+GPU 并行测试已完成（后者为负面结果）；后续微优化见
+  `TODO.md §1.4.5`（暂缓）；ARM NEON/SVE、RISC-V RVV 等硬件就绪后再做。
 
 ### 7.2 OpenCL 后端（Radeon 780M / Rusticl）
 
