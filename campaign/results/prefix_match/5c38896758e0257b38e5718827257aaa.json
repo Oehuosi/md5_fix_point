@@ -1,0 +1,14 @@
+{
+  "backend": "opencl",
+  "digest": "5c3889675806e479d4f0f17b51f20bb9",
+  "index_hex": "5c38896758e0257b38e5718827257aaa",
+  "input": "5c38896758e0257b38e5718827257aaa",
+  "kind": "campaign_result",
+  "owner": "oehuosi-780m-pilot",
+  "schema": 1,
+  "score": 10,
+  "shard": "5c38896758e0257b38e571",
+  "target_k": 10,
+  "timestamp": "2026-12-19T15:43:44+00:00",
+  "type": "prefix_match"
+}
