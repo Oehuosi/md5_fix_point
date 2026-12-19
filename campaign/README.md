@@ -125,7 +125,9 @@ python3 base/campaign/tool.py validate --base-root base --head-root head
 ```
 
 Action 只使用只读权限校验，不执行 head 中的代码，也不自动合并；校验通过后由维护者合并
-（后续可升级为 bot 自动合并低风险状态更新）。本地也可以对两个 campaign 数据目录运行
+（后续可升级为 bot 自动合并低风险状态更新）。仓库已配置分支保护：`main` 与
+`campaign-state` 要求 PR 合入且禁止 force push/删除，`campaign-state` 的必需检查为
+`validate`。本地也可以对两个 campaign 数据目录运行
 `python campaign/tool.py validate --base-dir ... --head-dir ...`。若合并冲突或租约已被
 其他节点接管，应停止当前分片并重新拉取最新状态。
 

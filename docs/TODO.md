@@ -366,11 +366,15 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   只读权限、不执行 head 代码、不自动合并；同仓库 `main -> campaign-state` 代码同步 PR
   自动 `--allow-code-sync`。
 - [x] `tool.py validate` 增加 `--base-root/--head-root` 整树路径范围校验，并补测试。
+- [x] **分支保护与 required check**：`main` 与 `campaign-state` 的 Rulesets 已激活，
+  要求 PR 合入、禁止 force push/删除、`bypass_actors` 为空；`campaign-state` 要求
+  required check `validate`（GitHub Actions，`strict` 要求分支最新）。已用临时 PR
+  做端到端 smoke test 验证（check 名称/通过结果确认后关闭临时 PR）。
 
 ### 7.2 后续（按优先级）
 
-- [ ] **bot 自动合并与分支保护**：校验 workflow 已接入；后续配置分支保护把 `validate`
-  设为必需检查，并评估对低风险状态更新自动合并（高分数/异常路径人工复核）。
+- [ ] **bot 自动合并**：校验 workflow 与分支保护已接入；当前仍需维护者合并 PR，
+  后续评估对低风险状态更新自动合并（高分数/异常路径人工复核）。
 - [ ] **历史压缩自动化**：定期快照压缩脚本与流程（当前契约 §10 已规定，工具未自动化）；
   开放 PR 清理与 tag 保留。
 - [ ] **节点签名与审计自动化**：状态/结果可选 Ed25519 签名、owner 信誉、随机
