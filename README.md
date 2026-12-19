@@ -130,6 +130,26 @@ md5fp walk --start 0 --end 100000000 --target-k 8 \
            --status status.json --results results.jsonl
 ```
 
+## 社区协作遍历（campaign）
+
+`campaign/` 提供跨设备/社区的持续遍历账本：把 $H$ 按 $2^{40}$ 切成 $2^{88}$ 个分片，
+节点领取分片、运行 `walk.py`、按 2 小时心跳续租（租约 6 小时），完成后标记 done；
+租约过期后其他节点可从 `next_index` 接管而不重复已完成部分。账本不预分配全空间，
+允许 `lowest` / `random` / 指定分片等非顺序选择；状态与结果放在独立
+`campaign-state` 分支，当前采用 PR + 校验客户端（方案 B）。
+
+```bash
+python campaign/tool.py status --state-dir ../md5fp-state/campaign
+python campaign/tool.py run --state-dir ../md5fp-state/campaign \
+    --owner my-node --backend opencl --target-k 10
+python campaign/tool.py validate --state-dir ../md5fp-state/campaign
+```
+
+结果按类型独立存放在 `campaign/results/<type>/<input>.json`（`prefix_match`、
+`fixed_point`、`digest_equals_reverse` 等，可扩展），全部可离线重算 MD5 校验。
+契约、防伪造、PR 流程与历史压缩见 **[campaign/README.md](campaign/README.md)** 和
+**[campaign/CONTRACTS.md](campaign/CONTRACTS.md)**。
+
 ## 多后端框架
 
 搜索与观测逻辑通过统一的 `Backend` 接口解耦：当前实现包括纯 Python（hashlib）、
@@ -181,6 +201,7 @@ experiments/     可复现实验的定义
 artifacts/       小型关键产物（进版本库）
 runs/            原始运行产物（不进版本库）
 src/md5fp/       核心库（core / backends / search / checkpoint / results / manifest / walk / bench / cli）
+campaign/        社区协作遍历账本：协议、客户端、契约（真实状态在 campaign-state 分支）
 tests/           单元测试（零依赖，unittest 即可运行）
 ```
 

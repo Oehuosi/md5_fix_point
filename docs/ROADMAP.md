@@ -124,7 +124,12 @@ P-0004 的 k=10 / k=11 完整搜索已在开发机 GPU 上完成。
 
 ### Phase 5 —— 分布式、社区与 NPU
 
-- [ ] 跨机器 pool 协调（共享文件或轻量网络协议）
+- [x] 社区协作遍历账本 `campaign/`（分片 $2^{40}$、租约/心跳、结果类型、PR 校验客户端；
+  见 `campaign/README.md`、`campaign/CONTRACTS.md`）
+- [ ] GitHub Action 自动校验与 bot 自动合并（方案 B 后续）
+- [ ] 节点签名/信誉与随机重算审计自动化
+- [ ] 非前缀结果类型的 GPU/CPU 内核谓词支持（如 `digest_equals_reverse`）
+- [ ] 跨机器 pool 协调（共享文件或轻量网络协议；规模扩大后再考虑在线服务）
 - [ ] 可公开复现的纪录提交流程
 - [ ] 英文文档，面向社区
 - [ ] NPU / DSA 后端（Intel NPU、AMD XDNA、Qualcomm Hexagon、Apple ANE 等）
@@ -164,6 +169,7 @@ P-0004 的 k=10 / k=11 完整搜索已在开发机 GPU 上完成。
 |---|---|
 | 新增/修改后端 | `BACKENDS.md`、`TODO.md`、`artifacts/backends.json` |
 | 新增/修改 CLI 或入口 | `README.md`、`CLAUDE.md`、`WALK.md`（如涉及 walk） |
+| campaign 协议/结果类型/流程 | `campaign/README.md`、`campaign/CONTRACTS.md`、`TODO.md`、`README.md`、`CLAUDE.md` |
 | 新增实验或结论 | `EXPERIMENTS.md`、`experiments/<编号>/README.md`、`TODO.md` |
 | 阶段/优先级调整 | 本文、`TODO.md` |
 | 理论数值变化 | `THEORY.md`、`README.md` 结论表、`EXPERIMENTS.md` |
