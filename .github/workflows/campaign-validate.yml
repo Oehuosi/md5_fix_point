@@ -38,4 +38,4 @@ jobs:
           persist-credentials: false
 
       - name: Validate path scope, state transitions, and results
-        run: python3 base/campaign/tool.py validate --base-root base --head-root head
+        run: python3 -B base/campaign/tool.py validate --base-root base --head-root head

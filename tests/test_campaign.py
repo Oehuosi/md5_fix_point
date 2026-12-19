@@ -483,6 +483,7 @@ class CampaignPrScopeTests(unittest.TestCase):
             self.head / "campaign", "node-a", shard=0, shard_bits=self.bits,
             lease_seconds=3600, now=NOW,
         )
+        shutil.rmtree(self.head / "campaign" / "state" / ".locks", ignore_errors=True)
         self.assertEqual(P.validate_repo_paths(self.base, self.head), [])
 
         (self.head / "README.md").write_text("changed\n", encoding="utf-8")
@@ -499,6 +500,7 @@ class CampaignPrScopeTests(unittest.TestCase):
             self.head / "campaign", "node-a", shard=0, shard_bits=self.bits,
             lease_seconds=3600, now=NOW,
         )
+        shutil.rmtree(self.head / "campaign" / "state" / ".locks", ignore_errors=True)
         self.assertEqual(
             tool.main(["validate", "--base-root", str(self.base), "--head-root", str(self.head)]),
             0,
