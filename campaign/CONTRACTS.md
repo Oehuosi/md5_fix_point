@@ -218,7 +218,8 @@ done: 终态，不可修改
 使用只读 `GITHUB_TOKEN`（`permissions: contents: read`），不自动合并：
 
 1. 把 PR 的 base SHA 检出到 `base/`，作为**可信校验器**来源；
-2. 把 PR head 检出到 `head/`，只将其作为数据读取，**不执行 head 中的任何代码**；
+2. 把 PR 的 merge ref（`refs/pull/<N>/merge`，即实际合入结果）检出到 `head/`，
+   只将其作为数据读取，**不执行 head 中的任何代码**；
 3. 运行：
 
    ```bash
@@ -228,10 +229,15 @@ done: 终态，不可修改
    先做整棵仓库树的路径范围校验（只允许 `campaign/state/shards/**` 与
    `campaign/results/**`），再执行 §7 的状态/结果/提案校验。
 
+**代码同步例外**：校验器/workflow 在 `main` 更新后，从同仓库 `main` 分支向
+`campaign-state` 发 PR，Action 检测到 `head.repo == github.repository` 且
+`head.ref == main` 时，传入 `--allow-code-sync` 跳过路径范围限制，但仍校验
+campaign 状态/结果提案。其他 PR 即使尝试改代码也会被拒绝；外部 fork 无法伪造该条件。
+
 校验通过后合并仍由维护者确认；后续可升级为 bot 自动合并低风险状态更新。分支保护可把
-该 job（`validate`）设为合并前必需检查。Action 始终执行 base 分支（`campaign-state`）
-上的 `campaign/tool.py`；若主分支更新了校验器或 workflow，需要把 `main` 同步合并到
-`campaign-state`（允许状态分支代码暂时落后，但校验器建议保持可用）。
+该 job（`validate`）设为合并前必需检查，并开启“要求分支在合并前保持最新”。Action 始终
+执行 base 分支（`campaign-state`）上的 `campaign/tool.py`，因此状态分支应保持校验器
+可用。
 
 `--hook` 示例（在心跳/完成/释放后提交并推送当前 PR 分支；首次 claim 的状态会随第一次
 heartbeat/finish/release 一并提交）：

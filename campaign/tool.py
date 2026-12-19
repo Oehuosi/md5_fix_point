@@ -674,7 +674,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
             return 2
         base_root = Path(args.base_root)
         head_root = Path(args.head_root)
-        errors = P.validate_repo_paths(base_root, head_root)
+        if args.allow_code_sync:
+            errors = []
+        else:
+            errors = P.validate_repo_paths(base_root, head_root)
         errors.extend(
             P.validate_proposal(base_root / "campaign", head_root / "campaign")
         )
@@ -781,6 +784,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--head-dir", default=None, help="head 的 campaign 数据目录")
     p_val.add_argument("--base-root", default=None, help="base 仓库根目录（含路径范围校验）")
     p_val.add_argument("--head-root", default=None, help="head 仓库根目录（含路径范围校验）")
+    p_val.add_argument(
+        "--allow-code-sync",
+        action="store_true",
+        help="仅用于 main -> campaign-state 的维护者代码同步 PR：跳过路径范围限制",
+    )
     p_val.set_defaults(func=cmd_validate)
 
     return parser
