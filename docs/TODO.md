@@ -312,6 +312,7 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 | `docs/BACKENDS.md` | ✅ | 每接一个后端补充实现细节 |
 | `docs/WALK.md` | ✅ | 后端选项已补充 |
 | `docs/TODO.md`（本文） | ✅ | 完成一项就更新状态 |
+| `campaign/README.md`、`campaign/CONTRACTS.md` | ✅ | 协议/结果类型/流程变化时同步 |
 
 ---
 
@@ -323,6 +324,9 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 3. **候选序列只由 `(index, mode, seed)` 决定**；pool 的分片不得破坏可复现性。
 4. **进程级分片优先于进程内组合**：先保证容错、可跨机器，再做单机多设备融合。
 5. **NPU/DSA 只预留接口**，是否高效映射 MD5 需逐设备评估，不预先承诺性能。
+6. **Campaign 默认值**：目录 `campaign/`（与 `src/` 同级）；分片 $2^{40}$（$2^{88}$ 个）；
+   心跳 2 h、租约 6 h；状态分支 `campaign-state`；当前采用 PR + 校验客户端（方案 B）；
+   不预分配全空间，允许非顺序选片；`done` 不可变，结果文件只增不改。
 
 ---
 
@@ -335,3 +339,36 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
 - **NPU 可行性**：哪些 NPU 暴露通用整数/位运算，能高效实现 MD5 压缩函数？
 - **GPU 内核共享**：CUDA / HIP / SYCL / OpenCL 是否用同一套内核源码生成，
   还是各自维护？
+
+---
+
+## 7. Campaign 社区协作遍历
+
+### 7.1 已落地（2026-12-19）
+
+- [x] `campaign/README.md`、`campaign/CONTRACTS.md`：目标、分片几何（$2^{40}$/$2^{88}$）、
+  状态/结果 schema、心跳 2 h/租约 6 h、PR 流程（方案 B）、防伪造、历史压缩、结果类型。
+- [x] `campaign/protocol.py`：稀疏分片状态机（`claimed`/`done`/`released`）、租约过期
+  接管并保留 `next_index`/`best`、`best` 自校验、`lowest`/`random`/显式选片、
+  结果 verifier（`prefix_match`/`fixed_point`/`digest_equals_reverse` + 注册表）、
+  `base -> head` 提案校验（租约冲突、进度/best 单调、done 不可变、结果只增不改）。
+- [x] `campaign/tool.py`：`status`/`claim`/`heartbeat`/`release`/`finish`/`run`/`validate`；
+  `run` 调用 `walk.py`，维护心跳、信号释放、结果归档，并支持 `--hook` 对接 git/PR 脚本。
+- [x] `tests/test_campaign.py`：19 个用例覆盖几何、竞争、租约过期接管、释放续跑、
+  结果校验、提案校验、`tool.py run` 端到端续跑。
+
+### 7.2 后续（按优先级）
+
+- [ ] **GitHub Action 校验工作流**：在 `campaign-state` PR 上检出 base/head，
+  运行 `python campaign/tool.py validate --base-dir ... --head-dir ...`；先只检查，
+  可信后对低风险状态更新自动合并。方案 B 的 bot 部分目前仍需本地/维护者执行。
+- [ ] **`campaign-state` 分支引导与压缩自动化**：创建初始分支/保护规则；定期快照压缩
+  脚本与流程（当前契约已规定，工具未自动化）；开放 PR 清理与 tag 保留。
+- [ ] **节点签名与审计自动化**：状态/结果可选 Ed25519 签名、owner 信誉、随机
+  重算审计任务（GPU 单分片约 4.5 分钟）；高分数结果自动复核。
+- [ ] **非前缀结果类型的谓词支持**：为 `digest_equals_reverse` 等增加 walk/CPU/GPU
+  内核谓词，使全量遍历能自动发现；当前仅能发现前缀/不动点类结果。
+- [ ] **在线协调服务（规模扩大后）**：若 PR 合并延迟/冲突成为瓶颈，再评估轻量服务；
+  保持状态/结果 schema 不变。比特币式只追加账本/首个合法领取可借鉴，但不需要 PoW。
+- [ ] **边缘长跑部署**：campaign 客户端 + 独立 `walk.py` 在 ARM/RISC-V 设备上的
+  低内存、断电恢复、定时同步 hook 指南；后端懒加载/`--prefetch-batches` 控制显存。

@@ -121,6 +121,13 @@ src/md5fp/
 ├── bench.py           # P-0005：多后端正确性对拍与吞吐基准
 ├── walk.py            # 单核有序遍历（单文件、仅标准库，可独立部署）
 └── cli.py             # argparse 入口
+campaign/
+├── README.md          # 社区协作遍历使用说明与分片参数依据
+├── CONTRACTS.md       # 状态/结果 schema、租约、PR 校验、防伪造、历史压缩
+├── protocol.py        # 分片状态机、结果校验器、base->head 提案校验（仅标准库）
+├── tool.py            # CLI：status/claim/heartbeat/release/finish/run/validate
+├── state/README.md    # 状态目录占位（真实账本在 campaign-state 分支）
+└── results/README.md  # 结果目录占位
 ```
 
 设计约束（改动时不要破坏）：
@@ -183,6 +190,21 @@ src/md5fp/
 - `validate()` 只在开发、`bench`、显式 `--validate` 时执行；生产搜索默认信任
   后端结果，用认证指纹发现环境变化（见 `BACKENDS.md §13`）。
 
+社区协作遍历（`campaign/`）要点：
+
+- 顶层目录 `campaign/` 与 `src/` 同级；运行时同样零第三方依赖，不导入 `md5fp`。
+- 默认分片 $2^{40}$（共 $2^{88}$ 个），心跳 2 小时、租约 6 小时；数据放在专用分支
+  `campaign-state` 的 `campaign/state/` 与 `campaign/results/`，不预分配全空间，
+  允许非顺序选片（`lowest` / `random` / 显式 `--shard`）。
+- 状态每分片一个 JSON（`claimed`/`done`/`released`），租约过期可接管并保留
+  `next_index`/`best`；结果每 `(type, input)` 一个不可变 JSON，必须可离线重算 MD5。
+- 当前方案 B：PR + `python campaign/tool.py validate --base-dir ... --head-dir ...`
+  校验（schema、状态转移、租约冲突、结果只增不改、未知类型拒绝）。
+- 内置结果类型：`prefix_match`、`fixed_point`、`digest_equals_reverse`；扩展时在
+  `protocol.py` 注册 verifier 并同步 `campaign/CONTRACTS.md` 与测试。现有
+  `walk`/GPU 内核只计算前缀分数，非前缀谓词需要单独的内核/扫描支持。
+- 测试在 `tests/test_campaign.py`；本地锁目录 `campaign/state/.locks/` 不提交。
+
 ## 实验产物管理（三级模型）
 
 | 位置 | 内容 | 进版本库 |
@@ -206,4 +228,5 @@ src/md5fp/
 - 提交信息：`[feat](scope): 描述`，例如 `[feat](search): add orbit observation`。
 - 新后端必须与 `PythonBackend` 逐字节一致，并在 `tests/test_backends.py` 中加一致性用例。
 - 修改 `THEORY.md` 中的数值结论时，同步更新 `README.md` 的结论表与 `EXPERIMENTS.md`。
-- 不要提交 `runs/`、`*.checkpoint.json`、`results.jsonl`（已在 `.gitignore`）。
+- 不要提交 `runs/`、`*.checkpoint.json`、`results.jsonl`、`campaign/state/.locks/`
+  （已在 `.gitignore`）；真实 campaign 状态/结果只提交到 `campaign-state` 分支。

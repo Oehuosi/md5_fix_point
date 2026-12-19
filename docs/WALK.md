@@ -90,6 +90,12 @@ md5fp walk --start 0x40000000000000000000000000000000 \
 
 区间是左闭右开，不会重复或遗漏。
 
+如果希望在多台设备/社区之间共享进度、自动领取分片与记录结果，使用顶层
+`campaign/` 协作账本：它把空间按 $2^{40}$ 分片，调用本文件实现的 `walk.py` 作为
+工作进程，并维护租约/心跳与结果归档。详见 [`campaign/README.md`](../campaign/README.md)
+与 [`campaign/CONTRACTS.md`](../campaign/CONTRACTS.md)。`walk.py` 本身仍保持单文件、
+仅标准库，不依赖 campaign。
+
 ## 5. 状态文件
 
 原子写（临时文件 + `os.replace`），随时可被外部读取而不会读到半个文件。
