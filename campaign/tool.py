@@ -668,7 +668,17 @@ def cmd_finish(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    if args.base_dir or args.head_dir:
+    if args.base_root or args.head_root:
+        if not (args.base_root and args.head_root):
+            print("--base-root 与 --head-root 必须同时提供", file=sys.stderr)
+            return 2
+        base_root = Path(args.base_root)
+        head_root = Path(args.head_root)
+        errors = P.validate_repo_paths(base_root, head_root)
+        errors.extend(
+            P.validate_proposal(base_root / "campaign", head_root / "campaign")
+        )
+    elif args.base_dir or args.head_dir:
         if not (args.base_dir and args.head_dir):
             print("--base-dir 与 --head-dir 必须同时提供", file=sys.stderr)
             return 2
@@ -767,8 +777,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate", help="校验单个状态根，或校验 base->head 提案")
     add_common_state_args(p_val)
-    p_val.add_argument("--base-dir", default=None)
-    p_val.add_argument("--head-dir", default=None)
+    p_val.add_argument("--base-dir", default=None, help="base 的 campaign 数据目录")
+    p_val.add_argument("--head-dir", default=None, help="head 的 campaign 数据目录")
+    p_val.add_argument("--base-root", default=None, help="base 仓库根目录（含路径范围校验）")
+    p_val.add_argument("--head-root", default=None, help="head 仓库根目录（含路径范围校验）")
     p_val.set_defaults(func=cmd_validate)
 
     return parser

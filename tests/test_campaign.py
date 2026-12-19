@@ -464,6 +464,53 @@ class CampaignProposalTests(unittest.TestCase):
         self.assertTrue(any("不允许删除状态文件" in err for err in errors), errors)
 
 
+class CampaignPrScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name) / "base"
+        self.head = Path(self.tmp.name) / "head"
+        self.base.mkdir()
+        (self.base / "README.md").write_text("base\n", encoding="utf-8")
+        (self.base / "campaign" / "state").mkdir(parents=True)
+        (self.base / "campaign" / "results").mkdir(parents=True)
+        (self.base / "campaign" / "tool.py").write_text("# trusted\n", encoding="utf-8")
+        shutil.copytree(self.base, self.head)
+        self.bits = 10
+
+    def test_scope_allows_only_campaign_data_paths(self):
+        P.claim_shard(
+            self.head / "campaign", "node-a", shard=0, shard_bits=self.bits,
+            lease_seconds=3600, now=NOW,
+        )
+        self.assertEqual(P.validate_repo_paths(self.base, self.head), [])
+
+        (self.head / "README.md").write_text("changed\n", encoding="utf-8")
+        errors = P.validate_repo_paths(self.base, self.head)
+        self.assertTrue(any("README.md" in err for err in errors), errors)
+
+        shutil.copy2(self.base / "README.md", self.head / "README.md")
+        (self.head / "campaign" / "tool.py").write_text("# changed\n", encoding="utf-8")
+        errors = P.validate_repo_paths(self.base, self.head)
+        self.assertTrue(any("campaign/tool.py" in err for err in errors), errors)
+
+    def test_validate_cli_base_root_and_head_root(self):
+        P.claim_shard(
+            self.head / "campaign", "node-a", shard=0, shard_bits=self.bits,
+            lease_seconds=3600, now=NOW,
+        )
+        self.assertEqual(
+            tool.main(["validate", "--base-root", str(self.base), "--head-root", str(self.head)]),
+            0,
+        )
+        (self.head / "README.md").write_text("changed\n", encoding="utf-8")
+        with mock.patch("sys.stderr"), mock.patch("sys.stdout"):
+            code = tool.main(
+                ["validate", "--base-root", str(self.base), "--head-root", str(self.head)]
+            )
+        self.assertEqual(code, 1)
+
+
 class CampaignToolRunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

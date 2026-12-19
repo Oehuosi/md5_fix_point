@@ -1,0 +1,41 @@
+name: campaign-state validation
+
+# PR 指向 campaign-state 分支时校验：
+# - 只允许修改 campaign/state/shards/** 与 campaign/results/**；
+# - 状态转移、租约冲突、next_index/best 单调、结果自校验。
+# 安全边界：只执行 base 分支上的可信校验器；head 仅作为数据读取，不执行其中的代码。
+
+on:
+  pull_request:
+    branches: [campaign-state]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campaign-validate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout PR head revision (data only)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate path scope, state transitions, and results
+        run: python3 base/campaign/tool.py validate --base-root base --head-root head
