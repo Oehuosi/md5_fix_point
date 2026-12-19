@@ -381,6 +381,10 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
     `b7a2ce88dac356646abe0550b93f1d69`，score=10）
   - 最终 `status_report`：`done=5`、`claimed=0`、`expired=0`、`errors=[]`，
     `next_candidate` 为 shard `0000000000000000000002`
+  - 追加随机试点（同日）：再完成 10 个 `random` 分片（PR #12–#21），新增 12 条
+    `prefix_match` 结果；10 个分片 GPU 计算共 2694.8 s（约 44m55s），聚合吞吐
+    约 4.080 G/s。累计账本：`done=15`、`prefix_match=15`、`errors=[]`，全部经
+    独立 PR + `validate` 合并。
 
 ### 7.2 后续（按优先级）
 
