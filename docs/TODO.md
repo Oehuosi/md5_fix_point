@@ -385,6 +385,9 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
     `prefix_match` 结果；10 个分片 GPU 计算共 2694.8 s（约 44m55s），聚合吞吐
     约 4.080 G/s。累计账本：`done=15`、`prefix_match=15`、`errors=[]`，全部经
     独立 PR + `validate` 合并。
+  - 继续追加 5 个 `random` 分片（PR #23–#27），新增 6 条 `prefix_match` 结果；
+    GPU 计算共 1344.2 s（约 22m24s），聚合吞吐约 4.090 G/s。累计账本：
+    `done=20`、`prefix_match=21`、`errors=[]`，全部经独立 PR + `validate` 合并。
 
 ### 7.2 后续（按优先级）
 
