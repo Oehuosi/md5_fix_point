@@ -370,6 +370,17 @@ pool 状态记为 `completed` / `hit`，`coverage` 保留实际处理进度。
   要求 PR 合入、禁止 force push/删除、`bypass_actors` 为空；`campaign-state` 要求
   required check `validate`（GitHub Actions，`strict` 要求分支最新）。已用临时 PR
   做端到端 smoke test 验证（check 名称/通过结果确认后关闭临时 PR）。
+- [x] **真实分片试点（2026-12-19）**：通过 `campaign/tool.py run --backend opencl
+  --target-k 10` 完成 5 个 $2^{40}$ 分片，每个分片经独立 PR + `validate` 合并：
+  - 顺序（`lowest`）：`0000000000000000000000`、`0000000000000000000001`
+  - 随机（`random`）：`86e8b2f25231da31358d82`、`b7a2ce88dac356646abe05`、
+    `d08e71ec33ab7d8e81b09e`
+  - 结果：`campaign/state` 5 个 `done`，`campaign/results` 3 个 `prefix_match`
+    （shard 1 命中 P-0004 k=10 输入 `000000000000000000000108e57e99d1` 与 k=11
+    输入 `00000000000000000000017b785b7afc`；随机 shard `b7a2...` 命中
+    `b7a2ce88dac356646abe0550b93f1d69`，score=10）
+  - 最终 `status_report`：`done=5`、`claimed=0`、`expired=0`、`errors=[]`，
+    `next_candidate` 为 shard `0000000000000000000002`
 
 ### 7.2 后续（按优先级）
 
